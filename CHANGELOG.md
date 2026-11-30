@@ -2,14 +2,24 @@
 
 All notable changes to openset-llm. Dates are YYYY-MM-DD.
 
-## Unreleased
+## 0.3.5 (2026-11-30)
+
+Fixes from contributors. Speed, the engine and the model file are unchanged.
 
 Fixed
 
 - Installer: a model download that is not a model file (a sign-in or error page sent by a proxy, mirror or captive
   network) is now refused with a clear message, not installed as the model (#147, fixes #146).
+- `openset-llm update` now updates an install in a custom directory (`OPENSET_LLM_APP`, `OPENSET_LLM_BIN_DIR`) in
+  place. Before, it installed into the default directory (#157, fixes #151). If you installed into a custom
+  directory before this release, run the install command once more with your two variables.
+- Benchmark harness: a reply that contains only the function body is now graded, not discarded by the sanitized
+  grade (#155, fixes #154). The published scores are unchanged.
+- Benchmark harness: the grader no longer keeps a program's whole error output in memory (#153, fixes #152).
+- Benchmark harness: a failed write of a logprob result no longer leaves an incomplete file that every retry skips
+  (#149, fixes #148).
 
-Thanks to @SuperMarioYL for this fix.
+Thank you to @SuperMarioYL for the installer fix and to @Afloat16 for the launcher and benchmark fixes.
 
 ## 0.3.4 (2026-11-27)
 
