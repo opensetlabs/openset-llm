@@ -37,7 +37,18 @@
 #if defined(__AVX2__) && defined(__FMA__) && defined(__F16C__)
 #define PTQ1A_OK 1
 #include <immintrin.h>
+#if defined(_WIN32)
+// Windows port: the host (ggml-cpu.c) defines its own pthread_t/create/join shim, so
+// <pthread.h> cannot be included here. The kernels only need a mutex; SRWLOCK is
+// zero-initializable and usable without a separate init call.
+#include <windows.h>
+typedef SRWLOCK pthread_mutex_t;
+#define PTHREAD_MUTEX_INITIALIZER {0}
+static inline void pthread_mutex_lock(pthread_mutex_t * m) { AcquireSRWLockExclusive(m); }
+static inline void pthread_mutex_unlock(pthread_mutex_t * m) { ReleaseSRWLockExclusive(m); }
+#else
 #include <pthread.h>
+#endif
 #if defined(PTQ1A_FORCE_MADD)             // test builds: the vpmaddubsw dot on a VNNI machine (identity of the two dots)
 #define PTQ1A_VNNI 0
 #elif defined(__AVXVNNI__)
@@ -473,7 +484,11 @@ static bool ptq1a_mul_mat(const struct ggml_compute_params * params, struct ggml
             ptq1p_entry * ne = calloc(1, sizeof(*ne));
             ptq1a_init_entry(ne, src0->data, rows, k);
             // + 64: the kernels load the scale vector of the group after the last one (and never use it)
+#if defined(_WIN32)
+            ne->packed = _aligned_malloc((size_t) ((ne->panel_stride * ne->npanel + 63) / 64 * 64 + 64), 64);
+#else
             ne->packed = aligned_alloc(64, (size_t) ((ne->panel_stride * ne->npanel + 63) / 64 * 64 + 64));
+#endif
             pthread_mutex_lock(&ptq1a_mu); ne->next = ptq1a_list; __atomic_store_n(&ptq1a_list, ne, __ATOMIC_RELEASE); pthread_mutex_unlock(&ptq1a_mu);
         }
         ggml_barrier(params->threadpool);

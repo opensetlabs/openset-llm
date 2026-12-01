@@ -84,9 +84,17 @@ static attnf_ws * attnf_ws_get(void) {
     if (owner.value) return owner.value;
     const size_t RD = (size_t) ATTNF_RMAX * ATTNF_DMAX, TD = (size_t) ATTNF_T * ATTNF_DMAX, RT = (size_t) ATTNF_RMAX * ATTNF_T;
     const size_t bytes = sizeof(float) * (RD + ATTNF_RMAX + TD + TD + RT + RT + RD + RD) + 2 * RD + TD + 64 * 16;
+#if defined(_WIN32)
+    char * p = (char *) _aligned_malloc((bytes + 63) / 64 * 64, 64);
+#else
     char * p = (char *) aligned_alloc(64, (bytes + 63) / 64 * 64);
+#endif
     if (!p) return NULL;
+#if defined(_WIN32)
+    attnf_ws * w = (attnf_ws *) _aligned_malloc((sizeof(attnf_ws) + 63) / 64 * 64, 64);
+#else
     attnf_ws * w = (attnf_ws *) aligned_alloc(64, (sizeof(attnf_ws) + 63) / 64 * 64);
+#endif
     if (!w) { free(p); return NULL; }
     memset(w, 0, sizeof(*w));
 #define ATTNF_TAKE(dst, T_, n) do { dst = (T_ *) p; p += ((n) * sizeof(T_) + 63) / 64 * 64; } while (0)
