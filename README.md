@@ -256,6 +256,7 @@ AVX-VNNI where the CPU has it); one without AVX2 still runs, on the fork's own k
 | Intel Skylake-SP / Skylake-X | AVX-512, no VNNI | 256-bit kernels | starts and gives the same replies (checked with the build for this class on an Ice Lake box); speed not measured on such a CPU |
 | Intel Core 12th gen and newer (Alder / Raptor / Meteor / Arrow Lake) | AVX2 + AVX-VNNI | 256-bit kernels, VNNI dot product | not measured on such a CPU; the kernels were checked bit-exact, and the engine gave the same reply, under an emulated Alder Lake |
 | Intel Core before 12th gen without AVX-512, AMD Zen 1 to 3 (Ryzen 1000–5000, EPYC 7001–7003) | AVX2 | 256-bit kernels | **measured on Ice Lake server VMs with AVX-512 disabled** ([table](#cpus-without-avx-512)): 6.1–7.7 tok/s plain decoding, 3.5× the fork's own kernel on the same box, 0.7× of the AVX-512 path |
+| Intel Xeon E5-2620 v3 (Haswell) @ 2.4 GHz, 12 core / 47 GB | AVX2 only | 256-bit kernels | **measured** (8 vCPU-equivalent box): openset-llm ~2.7 tok/s vs PrismML ~1.4–1.5 tok/s (~1.8–1.9×), 4k ctx, speculative decoding off ([benchmark](https://gist.github.com/instax-dutta/c07799e630953e32d9aee343c6f4b29c)) |
 | ARM64 Linux (Graviton, Ampere, Raspberry Pi 5) | NEON | fallback: fork's kernel | builds; untested |
 | Apple Silicon | — | not supported by `install.sh`: use PrismML's Metal build | — |
 

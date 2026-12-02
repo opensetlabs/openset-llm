@@ -1,0 +1,17 @@
+{
+ "ours": {
+  "env": {},
+  "cmd": "@H@/release/serve --threads 12 --ctx 4096 --host 127.0.0.1 --port 8081",
+  "note": "AVX2-only Haswell Xeon E5-2620 v3, speculative decoding off (no AVX-512 VNNI)"
+ },
+ "ours_ns": {
+  "env": {},
+  "cmd": "@H@/release/serve --threads 12 --ctx 4096 --host 127.0.0.1 --port 8081 --no-spec",
+  "note": "same as ours; speculation already off by default on this CPU class"
+ },
+ "prism": {
+  "env": {},
+  "cmd": "/opt/prism-bin/llama-server -m @H@/.openset-llm/models/model.gguf -t 12 -c 4096 -np 1 --cache-ram 0 --ctx-checkpoints 1 --host 127.0.0.1 --port 8082 --no-webui --jinja",
+  "note": "PrismML llama.cpp fork at 6447906bf, vanilla build"
+ }
+}
