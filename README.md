@@ -31,7 +31,7 @@ openset-llm
 
 <p align="center"><sub>Linux (or WSL2), an x86-64 CPU with AVX-512 (fastest) or AVX2, 8 GB of RAM. No clone and no compiler: it installs the engine already built, downloads the model (~7.3 GB), then opens a chat page. <a href="#quick-start">Details, Docker and building from source</a></sub></p>
 
-**New since launch** (0.3.0 to 0.3.5, [release notes](https://github.com/opensetlabs/openset-llm/releases) · [changelog](CHANGELOG.md)):
+**New since launch** (0.3.0 to 0.3.6, [release notes](https://github.com/opensetlabs/openset-llm/releases) · [changelog](CHANGELOG.md)):
 
 - **One command to install**, with no clone and no compiler, and `openset-llm update` to move to the next release.
 - **A prebuilt engine on every release**, checked against its checksum (`./install.sh --prebuilt` in a clone).
