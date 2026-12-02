@@ -4,14 +4,16 @@ All notable changes to openset-llm. Dates are YYYY-MM-DD.
 
 ## 0.3.6 (2026-12-02)
 
-A fix from a contributor. Speed, the engine and the model file are unchanged.
+Fixes from contributors. Speed and the model file are unchanged.
 
 Fixed
 
 - Installer: when the model is already at `models/model.gguf`, the free-disk check asks only for the room the engine
   needs (2 GB), not for the download as well. Before, a prepared model on a small disk was refused (#159).
+- Engine: the attention kernel reads its settings once, safely across threads. Before, workers that used it for the
+  first time at the same moment raced on them (#163, fixes #162). Answers and speed are unchanged.
 
-Thank you to @SuperMarioYL for this fix.
+Thank you to @SuperMarioYL for the installer fix and to @Afloat16 for the engine fix.
 
 ## 0.3.5 (2026-11-30)
 
