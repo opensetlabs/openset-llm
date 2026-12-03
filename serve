@@ -14,7 +14,7 @@
 #   ./serve --no-resume           # turn off agent-loop resume (default on; saved prefix states live in $OPENSET_LLM_HOME/state)
 #   ./serve --kv6 | --kv5         # EXPERIMENTAL: 6- / 5-bit attention cache, 38 % / 32 % of the default cache; on 8 GB:
 #                                 #   speculation up to 12k (kv6) / 16k (kv5) context, plain decoding to 32k (kv6) / 64k (kv5);
-#                                 #   not exact; needs AVX-512; choose one of --kv8, --kv6, --kv5
+#                                 #   not exact; needs AVX-512 VNNI; choose one of --kv8, --kv6, --kv5
 #   ./serve --kv8                 # EXPERIMENTAL: int8 attention cache: 43 % less cache memory, helps on long prompts; not exact
 #   ./serve --fl128               # EXPERIMENTAL: a faster variant that is not bit-identical
 #   ./serve --spec-adapt          # EXPERIMENTAL: adaptive draft depth (--spec-depth N; default 3, 5 on >= 12 GB RAM)
@@ -142,10 +142,12 @@ if [ "$SPEC" = 1 ] && [ "$MULTI" -lt 2 ]; then
 fi
 [ "$KV8" = 1 ] && [ "$KVQ" != 0 ] && { echo "choose one of --kv8, --kv6, --kv5" >&2; exit 2; }
 if [ "$KVQ" != 0 ]; then
-  # the 6- / 5-bit rows are read by the AVX-512 attention kernel only; the int8 cache (--kv8) also runs without it
+  # the 6- / 5-bit rows are read by this repo's AVX-512 attention kernel, which needs a build with AVX-512 VNNI
+  # (kernels/attn-fast.inc:28-33); on a CPU without it the engine aborts instead of decoding. The int8 cache
+  # (--kv8) also runs without it.
   case " $(grep -m1 '^flags' /proc/cpuinfo 2>/dev/null | cut -d: -f2) " in
-    *" avx512bw "*) ;;
-    *) echo "--kv$KVQ needs a CPU with AVX-512; on this CPU use --kv8 (int8 attention cache) instead" >&2; exit 2 ;;
+    *" avx512_vnni "*) ;;
+    *) echo "--kv$KVQ needs a CPU with AVX-512 VNNI; on this CPU use --kv8 (int8 attention cache) instead" >&2; exit 2 ;;
   esac
   # measured on 8 vCPU / 8 GB (2026-11-21): kv6 runs to 32k and kv5 to 64k with ~0.1-0.7 GB to spare; past that the
   # server is OOM-killed at load or stalls

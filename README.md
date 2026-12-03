@@ -342,7 +342,7 @@ emulator ran them, for correctness). If you run it on such a machine, please pos
   itself (above 8192 with `--kv8`): there the draft state does not fit next to the KV cache and plain decoding is faster.
   `--ctx 16384` then runs plain decoding with ~0.45 GB free (measured). With 16 GB, speculation stays on to 32k.
 - **Longer context on 8 GB (experimental, opt-in):** a smaller attention cache leaves room for more context and
-  keeps speculation on further. Pick one flag; none of them is exact, and `--kv6` / `--kv5` need AVX-512.
+  keeps speculation on further. Pick one flag; none of them is exact, and `--kv6` / `--kv5` need AVX-512 VNNI.
 
   | `./serve` flag | attention cache vs default | speculation stays on to | plain decoding to | WikiText PPL (default 7.5702) | GSM8K-40 / coding pass@1 (default 39 / 83.1 %) |
   |---|---|---|---|---|---|
