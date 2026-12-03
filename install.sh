@@ -8,6 +8,8 @@
 #                                #   needed; checksum verified; must match this checkout's engine sources)
 #   ./install.sh --bin-url URL   # fetch a prebuilt tarball (made by scripts/package.sh) instead of building
 #   ./install.sh --no-mtp        # skip the speculative-decoding head (saves 1.4 GB of download; 1.4-1.9x slower)
+#   ./install.sh --model 9b      # Ternary-Bonsai-2-9B (2.0 GB PTQ1_0 + 2.7 GB MTP file): fits 8 GB with room for context
+#                                #   default is 27b. Also settable as OPENSET_MODEL=9b
 #   ./install.sh --check         # only print what this machine will get, then exit
 #   ./install.sh --model-only    # keep the engine already in $OPENSET_LLM_HOME/bin, just fetch + prepare the model
 #
@@ -19,15 +21,9 @@ PREFIX=${OPENSET_LLM_HOME:-$HOME/.openset-llm}
 FORK_URL=https://github.com/PrismML-Eng/llama.cpp
 FORK_SHA=e3de715222b2667c54a267441159a5729f11155e
 HF=${HF_ENDPOINT:-https://huggingface.co}
-BASE_REPO=prism-ml/Ternary-Bonsai-2-27B-gguf;  BASE_FILE=Ternary-Bonsai-2-27B-PTQ1_0.gguf
-MTP_REPO=unsloth/Qwen3.8-27B-GGUF;             MTP_FILE=MTP/mtp-Qwen3.8-27B-Q4_0.gguf
-MIN_RAM_KB=7600000      # an "8 GB" machine reports ~7.6-8.1 GB; the server's resident set is ~7.0 GB
-MODEL_PEAK_GB=13        # base 6.0 + MTP sidecar 1.4 + grafted model 6.2 at peak (13.6, rounded down);
-                        #   update it with the model: MIN_DISK_GB and the floor below are derived from it
 ENGINE_DISK_GB=2        # what the engine needs on its own: the free-disk floor below
-MIN_DISK_GB=$((MODEL_PEAK_GB + ENGINE_DISK_GB))   # 15: a fresh install's model peak plus the engine
 
-PORTABLE=0; BIN_URL=${OPENSET_LLM_BIN_URL:-}; MTP=1; CHECK_ONLY=0; MODEL_ONLY=0; PREBUILT=0; ENGINE_ID_ONLY=0
+PORTABLE=0; BIN_URL=${OPENSET_LLM_BIN_URL:-}; MTP=1; MODEL_SIZE=${OPENSET_MODEL:-27b}; CHECK_ONLY=0; MODEL_ONLY=0; PREBUILT=0; ENGINE_ID_ONLY=0
 RELEASE_URL=${OPENSET_LLM_RELEASE_URL:-https://github.com/opensetlabs/openset-llm/releases/latest/download}
 RELEASE_TARBALL=openset-llm-linux-x86_64.tar.gz
 while [ $# -gt 0 ]; do
@@ -37,6 +33,7 @@ while [ $# -gt 0 ]; do
     --engine-id) ENGINE_ID_ONLY=1 ;;   # for scripts/package.sh: print what identifies the engine sources, then exit
     --bin-url) [ $# -ge 2 ] || { echo "--bin-url needs a URL" >&2; exit 2; }; BIN_URL=$2; shift ;;
     --no-mtp) MTP=0 ;;
+    --model) [ $# -ge 2 ] || { echo "--model needs 27b or 9b" >&2; exit 2; }; MODEL_SIZE=$2; shift ;;
     --check) CHECK_ONLY=1 ;;
     --model-only) MODEL_ONLY=1 ;;
     -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
@@ -44,6 +41,26 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+# Model choice. Each entry: base GGUF (PTQ1_0 packing, the one the ternary kernels read) and where its MTP head comes from.
+# 27b: the MTP layer is a separate unsloth sidecar that graft_mtp.py attaches to the base file.
+# 9b: the PrismML repo ships its MTP layer inside a PQ2_0 file, which graft_mtp.py reads as the sidecar the same way.
+case $MODEL_SIZE in
+  27b)
+    BASE_REPO=prism-ml/Ternary-Bonsai-2-27B-gguf;  BASE_FILE=Ternary-Bonsai-2-27B-PTQ1_0.gguf
+    MTP_REPO=unsloth/Qwen3.8-27B-GGUF;             MTP_FILE=MTP/mtp-Qwen3.8-27B-Q4_0.gguf
+    MIN_RAM_KB=7600000      # 27B: resident set ~7.0 GB at peak (measured)
+    MODEL_PEAK_GB=13       # base 6.0 + MTP sidecar 1.4 + grafted model 6.2 at peak (13.6, rounded down)
+    ;;
+  9b)
+    BASE_REPO=prism-ml/Ternary-Bonsai-2-9B-gguf;   BASE_FILE=Ternary-Bonsai-2-9B-PTQ1_0.gguf
+    MTP_REPO=prism-ml/Ternary-Bonsai-2-9B-gguf;    MTP_FILE=Ternary-Bonsai-2-9B-PQ2_0-MTP-Q8_0.gguf
+    MIN_RAM_KB=6000000      # 9B: weights 2.3 GB + ~1.5 GB measured overhead leaves ~4 GB before the context; 4 GB is too tight
+    MODEL_PEAK_GB=7        # base 2.0 + MTP file 2.7 + grafted model ~2.3 at peak (7.0)
+    ;;
+  *) echo "unknown model '$MODEL_SIZE': use 27b or 9b" >&2; exit 2 ;;
+esac
+MIN_DISK_GB=$((MODEL_PEAK_GB + ENGINE_DISK_GB))   # the model's peak plus the engine
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -98,8 +115,12 @@ if [ -r /sys/fs/cgroup/memory.max ]; then           # containers: the cgroup lim
 fi
 say "RAM: $((mem_kb / 1024)) MiB"
 if [ "$mem_kb" -lt "$MIN_RAM_KB" ]; then
-  die "this needs a machine with at least 8 GB of RAM (found $((mem_kb / 1024)) MiB).
-       The model alone is ~6 GB resident and the server needs close to 8 GB at its peak; below 8 GB it will be OOM-killed."
+  case $MODEL_SIZE in
+    27b) need="8 GB"; why="The model alone is ~6 GB resident and the server needs close to 8 GB at its peak." ;;
+    *)   need="6 GB"; why="The model is ~2.3 GB and the server needs ~1.5 GB besides it, so 6 GB leaves room for context." ;;
+  esac
+  die "the $MODEL_SIZE model needs at least $need of RAM (found $((mem_kb / 1024)) MiB).
+       $why Below that the server is OOM-killed."
 fi
 [ "$CHECK_ONLY" = 1 ] && exit 0
 mkdir -p "$PREFIX"/{bin,models}
@@ -321,6 +342,20 @@ get() {   # repo file dest
   fi
   mv "$3.part" "$3"
 }
+# Only one model is kept. If the installed model is a different choice, remove it first (otherwise the
+# download below is skipped and the old model keeps being used). An install made before model-choice existed
+# is a 27B when its file is over 4 GB.
+if [ -f "$M/model.gguf" ]; then
+  prev=$(cat "$M/model-choice" 2>/dev/null || true)
+  if [ -z "$prev" ]; then   # no record: only a file over 4 GB is known to be a 27B; anything else is left alone
+    size=$(du -sb "$M/model.gguf" 2>/dev/null | cut -f1)
+    [ "${size:-0}" -gt 4000000000 ] && prev=27b
+  fi
+  if [ -n "$prev" ] && [ "$prev" != "$MODEL_SIZE" ]; then
+    say "Replacing the installed $prev model with $MODEL_SIZE"
+    rm -f "$M/model.gguf" "$M/no-mtp" "$M/model-choice" "$M"/*.part
+  fi
+fi
 if [ ! -f "$M/model.gguf" ]; then
   get "$BASE_REPO" "$BASE_FILE" "$M/base.gguf"
   if [ "$MTP" = 1 ]; then
@@ -339,6 +374,7 @@ if [ ! -f "$M/model.gguf" ]; then
     mv "$M/base.gguf" "$M/model.gguf"
     touch "$M/no-mtp"
   fi
+  echo "$MODEL_SIZE" > "$M/model-choice"
 fi
 
 say "Done. $(du -sh "$M/model.gguf" | cut -f1) model in $M"

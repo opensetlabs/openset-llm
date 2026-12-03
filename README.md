@@ -110,6 +110,8 @@ and they often vary upward: a newer processor or faster memory beats the box we 
 
 ![The chat page](docs/chat-page.png)
 
+**Smaller model: Ternary-Bonsai-2-9B.** `./install.sh --model 9b` (or `OPENSET_MODEL=9b`) installs PrismML's 9B ternary model instead of the 27B: a 2.0 GB PTQ1_0 base plus its MTP head, the same packing and kernels as the 27B. The 27B stays the default. The 9B path is not yet measured on the 8 GB box; its RAM floor is an estimate in `install.sh`.
+
 **For developers.** The same server speaks the OpenAI API, so existing clients and agents work unchanged.
 
 ```sh

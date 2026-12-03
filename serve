@@ -5,6 +5,9 @@
 #   ./serve --host 0.0.0.0 --port 8080 --ctx 8192 --threads 8   # 8k on 8 GB: plain decoding, ~1 GB to spare
 #   ./serve --multi 4             # 4 requests decode together: ~2.3x the total tok/s; no speculation, 2k ctx each;
 #                                 #   a system prompt the streams share is read once and then loaded from disk
+#   ./serve                       # no --ctx: the largest context that keeps the server within 80 % of RAM
+#                                 #   (9B; 90 % for the 27B). Change the share with --ram PCT
+#   ./serve --ram 70              # use 70 % of RAM for the automatic context
 #   ./serve --no-webui            # API only: do not serve the chat page at /
 #   ./serve --no-spec             # plain decoding (no speculation)
 #   ./serve --spec                # keep speculation on where serve would turn it off: for lack of memory
@@ -24,13 +27,14 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PREFIX=${OPENSET_LLM_HOME:-$HOME/.openset-llm}
-HOST=127.0.0.1; PORT=8080; CTX=; THREADS=$(nproc); SPEC=1; SPEC_FORCE=0; X1=1; MULTI=0; THINK=off; EXTRA=(); ADAPT=0; DEPTH=; FL128=0; KV8=0; KVQ=0; RESUME=1; WEBUI=1
+HOST=127.0.0.1; PORT=8080; CTX=; RAM_PCT=; OVERHEAD_MIB=${OPENSET_LLM_OVERHEAD_MIB:-1536}; THREADS=$(nproc); SPEC=1; SPEC_FORCE=0; X1=1; MULTI=0; THINK=off; EXTRA=(); ADAPT=0; DEPTH=; FL128=0; KV8=0; KVQ=0; RESUME=1; WEBUI=1
 while [ $# -gt 0 ]; do
   case $1 in
-    --host|--port|--ctx|--threads|--multi|--spec-depth) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; } ;;&
+    --host|--port|--ctx|--threads|--multi|--spec-depth|--ram) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; } ;;&
     --host) HOST=$2; shift ;;
     --port) PORT=$2; shift ;;
     --ctx) CTX=$2; shift ;;
+    --ram) RAM_PCT=$2; shift ;;
     --threads) THREADS=$2; shift ;;
     --multi) MULTI=$2; shift ;;
     --no-spec) SPEC=0 ;;
@@ -51,8 +55,26 @@ while [ $# -gt 0 ]; do
   shift
 done
 BIN=$PREFIX/bin; MODEL=$PREFIX/models/model.gguf
+# Automatic context: the largest context whose estimated RAM use stays within RAM_PCT (scripts/auto_ctx.py reads the
+# KV-cache size from the model header). Falls back to the 4k default if the estimate cannot run.
+auto_ctx() {
+  local py=python3 dir=$PREFIX/llama.cpp/gguf-py kvf=1 cap=32768
+  [ -x "$PREFIX/venv/bin/python" ] && py=$PREFIX/venv/bin/python
+  [ -d "$dir" ] || { echo 4096; return; }
+  case $KVQ in 5) kvf=0.32; cap=65536 ;; 6) kvf=0.38 ;; esac
+  [ "$KV8" = 1 ] && kvf=0.57
+  "$py" "$HERE/scripts/auto_ctx.py" "$MODEL" --gguf-py "$dir" --mem-kb "$MEM_KB" --pct "$RAM_PCT" \
+    --kv-factor "$kvf" --overhead-mib "$OVERHEAD_MIB" --cap "$cap" 2>/dev/null || echo 4096
+}
 [ -x "$BIN/llama-server" ] && [ -f "$MODEL" ] || { echo "not installed: run ./install.sh first" >&2; exit 1; }
 [ -f "$PREFIX/models/no-mtp" ] && SPEC=0
+if [ -z "$RAM_PCT" ]; then
+  CHOICE=$(cat "$PREFIX/models/model-choice" 2>/dev/null || true)
+  [ -n "$CHOICE" ] || { [ "$(du -sb "$MODEL" | cut -f1)" -gt 4000000000 ] && CHOICE=27b || CHOICE=9b; }
+  [ "$CHOICE" = 27b ] && RAM_PCT=90 || RAM_PCT=80
+fi
+case $RAM_PCT in ''|*[!0-9]*) echo "--ram takes a percentage (got: $RAM_PCT)" >&2; exit 2 ;; esac
+[ "$RAM_PCT" -ge 10 ] && [ "$RAM_PCT" -le 95 ] || { echo "--ram must be between 10 and 95" >&2; exit 2; }
 case $MULTI in ''|*[!0-9]*) echo "--multi takes a number of streams (2-8)" >&2; exit 2 ;; esac
 for v in "$PORT" "$THREADS" ${CTX:+"$CTX"} ${DEPTH:+"$DEPTH"}; do
   case $v in ''|*[!0-9]*) echo "--port, --ctx, --threads and --spec-depth take a number (got: $v)" >&2; exit 2 ;; esac
@@ -71,6 +93,12 @@ for numeric_name in PORT THREADS CTX MULTI DEPTH; do
   fi
   printf -v "$numeric_name" '%s' "$numeric_value"
 done
+# RAM for the guard rails below: MemTotal, or the container's memory limit when that is lower (Docker and other container hosts
+# report the host's MemTotal; install.sh already checks the cgroup the same way)
+MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+if [ -r /sys/fs/cgroup/memory.max ] && [ "$(cat /sys/fs/cgroup/memory.max)" != max ]; then
+  lim_kb=$(( $(cat /sys/fs/cgroup/memory.max) / 1024 )); [ "$lim_kb" -lt "$MEM_KB" ] && MEM_KB=$lim_kb
+fi
 CKPT=1; RESUME_MODE=full
 if [ "$MULTI" -ge 2 ]; then
   # X2: N streams share each pass over the weights. --ctx is per stream here. Speculation is off (X1/MTP + X2 is untested).
@@ -94,7 +122,12 @@ if [ "$MULTI" -ge 2 ]; then
     echo "warning: $MULTI streams x $CTX tokens = $CTX_TOTAL > 8192 total; measured safe on 8 GB: 4 x 2048, 6 x 1024" >&2
   fi
 else
-  NP=1; CTX=${CTX:-4096}; CTX_TOTAL=$CTX
+  NP=1
+  if [ -z "$CTX" ]; then
+    CTX=$(auto_ctx); AUTO_CTX=1
+    echo "auto context: $CTX tokens (RAM share $RAM_PCT %; --ram PCT changes it, --ctx N overrides it)" >&2
+  fi
+  CTX=${CTX:-4096}; CTX_TOTAL=$CTX
   if [ "$CTX" -gt 8192 ] && [ "$KV8" = 0 ] && [ "$KVQ" = 0 ]; then
     echo "warning: --ctx $CTX > 8192. On an 8 GB machine the KV cache and recurrent-state checkpoints can push the" >&2
     echo "         server past RAM; 8192 is the measured-safe limit there (--kv8, --kv6 or --kv5 go further)." >&2
@@ -108,12 +141,6 @@ ALIAS=openset-llm   # the model id the API reports (instead of the model file's 
 for a in "${EXTRA[@]}"; do case $a in -a|--alias) ALIAS= ;; esac; done
 [ -n "$ALIAS" ] && args+=(--alias "$ALIAS")
 SPECNAME=off
-# RAM for the guard rails below: MemTotal, or the container's memory limit when that is lower (Docker and other container hosts
-# report the host's MemTotal; install.sh already checks the cgroup the same way)
-MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
-if [ -r /sys/fs/cgroup/memory.max ] && [ "$(cat /sys/fs/cgroup/memory.max)" != max ]; then
-  lim_kb=$(( $(cat /sys/fs/cgroup/memory.max) / 1024 )); [ "$lim_kb" -lt "$MEM_KB" ] && MEM_KB=$lim_kb
-fi
 if [ "$RESUME" = 1 ]; then
   # 0007: one checkpoint in RAM (as before), placed where the next request will resume; prefix states on disk (~0.3 GB each)
   export LLAMA_RESUME=${LLAMA_RESUME:-1} LLAMA_RESUME_DIR=${LLAMA_RESUME_DIR-$PREFIX/state}
