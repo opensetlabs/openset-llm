@@ -78,6 +78,18 @@ class InstallRegression(unittest.TestCase):
         self.assertFalse((self.prefix / "venv").exists())
         self.assertFalse((self.work / "pip").exists())
 
+    def test_old_python_reports_actionable_mtp_error(self):
+        self.command(self.tools / "python3", "#!/bin/sh\n"
+            "case \"$1 $2\" in\n"
+            "  '-c import sys; print(f\\\"{sys.version_info[0]}.{sys.version_info[1]}\\\")') printf '3.6\\n' ;;\n"
+            "  '-c import sys; raise SystemExit(0 if sys.version_info >= (3, 7) else 1)') exit 1 ;;\n"
+            "  -I*) printf grafted > \"$5\" ;;\n"
+            "esac\n")
+        result = self.install("--model-only")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Python 3.7 or newer is required", result.stderr)
+        self.assertIn("--no-mtp", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
