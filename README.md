@@ -61,7 +61,8 @@ runs is 5.95 GB.
 The race above in full: [▶ 45 s video](demo/race.mp4).
 
 **Contents:** [Quick start](#quick-start) · [Numbers](#numbers) · [Which CPUs](#which-cpus-get-the-fast-path) ·
-[Memory](#memory-budget-8-gb-machine) · [What is inside](#what-is-inside) · [Several requests at once](#several-requests-at-once---multi) ·
+[Memory](#memory-budget-8-gb-machine) · [What is inside](#what-is-inside) · [Prometheus metrics](#prometheus-metrics-metrics) ·
+[Several requests at once](#several-requests-at-once---multi) ·
 [Run it locally](#run-it-locally) · [In the cloud](#in-the-cloud) · [Limits](#limits) · [Reproduce](#reproduce) ·
 [Contributing](#contributing) · [Licence](#licence)
 
@@ -377,6 +378,8 @@ Defaults are the fastest settings. Switches: `./serve --no-spec` (plain decoding
 `--think`, `--ctx N`, and `--kv8` (experimental, opt-in: a smaller, int8 attention cache; 43 % less cache memory, which is what lets
 speculation stay on at `--ctx 8192` on an 8 GB machine; not exact: WikiText PPL 7.5678 vs 7.5702) or its smaller
 siblings `--kv6` / `--kv5` (6- and 5-bit; [Memory budget](#memory-budget-8-gb-machine) has the limits and numbers).
+`./serve --metrics-port N` (experimental: expose Prometheus metrics on `127.0.0.1:N/metrics`; a small Python proxy
+runs alongside `llama-server` and scrapes request counts, latency, token counts and uptime).
 
 ## LoRA adapters (experimental)
 
@@ -491,6 +494,28 @@ curl http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/jso
 
 Or check the health endpoint, the model list and one reply in one go: `bash scripts/smoke-test.sh`.
 To keep the server running in the background as a systemd service, see [docs/deployment.md](docs/deployment.md).
+
+## Prometheus metrics (`/metrics`)
+
+`./serve --metrics-port N` starts a small Python proxy alongside `llama-server` that exposes Prometheus-formatted
+metrics on `127.0.0.1:N/metrics`. It proxies every request to `llama-server` and tracks:
+
+- `openset_llm_requests_total` — counter, by endpoint, method and status class
+- `openset_llm_request_duration_seconds` — histogram of request latency, by endpoint
+- `openset_llm_tokens_generated_total` — completion tokens generated (parsed from chat/completions responses)
+- `openset_llm_tokens_prompt_total` — prompt tokens read
+- `openset_llm_uptime_seconds` — seconds since the proxy started
+- `openset_llm_up` — 1 when the backend `llama-server` is reachable, 0 otherwise
+
+Example:
+
+```sh
+./serve --metrics-port 9090   # metrics at http://127.0.0.1:9090/metrics
+curl http://127.0.0.1:9090/metrics
+```
+
+No external Python packages are needed (standard library only). The proxy is started and stopped together with
+`llama-server`; Ctrl+C stops both.
 
 ## In the cloud
 

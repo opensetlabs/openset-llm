@@ -24,7 +24,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PREFIX=${OPENSET_LLM_HOME:-$HOME/.openset-llm}
-HOST=127.0.0.1; PORT=8080; CTX=; THREADS=$(nproc); SPEC=1; SPEC_FORCE=0; X1=1; MULTI=0; THINK=off; EXTRA=(); ADAPT=0; DEPTH=; FL128=0; KV8=0; KVQ=0; RESUME=1; WEBUI=1
+HOST=127.0.0.1; PORT=8080; CTX=; THREADS=$(nproc); SPEC=1; SPEC_FORCE=0; X1=1; MULTI=0; THINK=off; EXTRA=(); ADAPT=0; DEPTH=; FL128=0; KV8=0; KVQ=0; RESUME=1; WEBUI=1; METRICS_PORT=; METRICS_PID=
 while [ $# -gt 0 ]; do
   case $1 in
     --host|--port|--ctx|--threads|--multi|--spec-depth) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; } ;;&
@@ -44,6 +44,7 @@ while [ $# -gt 0 ]; do
     --kv6|--kv5) [ "$KVQ" = 0 ] || { echo "choose one of --kv8, --kv6, --kv5" >&2; exit 2; }; KVQ=${1#--kv} ;;
     --no-resume) RESUME=0 ;;
     --no-webui) WEBUI=0 ;;
+    --metrics-port) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; } ; METRICS_PORT=$2; shift ;;
     --) shift; EXTRA=("$@"); break ;;
     -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (pass llama-server flags after --)" >&2; exit 2 ;;
@@ -207,5 +208,11 @@ fi
 export LD_LIBRARY_PATH="$BIN${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 SHOW=$HOST; [ "$HOST" = 0.0.0.0 ] && SHOW=127.0.0.1
 [ "$WEBUI" = 1 ] && echo "chat: open http://$SHOW:$PORT in a browser (the page answers once the model has loaded)" >&2
+if [ -n "$METRICS_PORT" ]; then
+  python3 "$HERE/scripts/metrics_proxy.py" --backend "http://$HOST:$PORT" --listen "127.0.0.1:$METRICS_PORT" &
+  METRICS_PID=$!
+  echo "metrics: http://127.0.0.1:$METRICS_PORT/metrics" >&2
+  trap 'kill $METRICS_PID 2>/dev/null; wait $METRICS_PID 2>/dev/null' EXIT
+fi
 echo "serving on http://$HOST:$PORT/v1 (speculation: $SPECNAME, streams: $NP, ctx: $CTX_TOTAL, thinking: $THINK, resume: $([ "$RESUME" = 0 ] && echo off || { [ "$RESUME_MODE" = prefix ] && echo "on (shared prefix)" || echo on; }))" >&2
-exec "$BIN/llama-server" "${args[@]}" "${EXTRA[@]}"
+"$BIN/llama-server" "${args[@]}" "${EXTRA[@]}"
