@@ -37,11 +37,15 @@ arm() {   # arm <label> <serve args...>: one server, NP prompts, one result line
   local label=$1; shift
   bash "$HERE/serve" --port "$PORT" --no-webui ${THREADS:+--threads "$THREADS"} "$@" >"$LOG" 2>&1 &
   PID=$!
+  local ready=0
   for _ in $(seq 1 300); do
-    curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break
+    curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && { ready=1; break; }
     kill -0 "$PID" 2>/dev/null || { echo "the server stopped while loading:" >&2; tail -5 "$LOG" >&2; exit 1; }
     sleep 1
   done
+  if [ "$ready" = 0 ]; then
+    echo "the server did not answer on port $PORT within 300 s:" >&2; tail -5 "$LOG" >&2; exit 1
+  fi
   LABEL=$label MODE=$(grep -m1 '^serving on' "$LOG" | sed 's/.*(\(.*\))/\1/') \
   python3 - "$HERE/bench/prompts24.jsonl" "$PORT" "$NP" "$NTOK" <<'PY'
 import json, os, statistics as st, sys, urllib.request
