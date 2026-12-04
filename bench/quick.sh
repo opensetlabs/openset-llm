@@ -42,7 +42,7 @@ arm() {   # arm <label> <serve args...>: one server, NP prompts, one result line
     kill -0 "$PID" 2>/dev/null || { echo "the server stopped while loading:" >&2; tail -5 "$LOG" >&2; exit 1; }
     sleep 1
   done
-  LABEL=$label MODE=$(grep -m1 '^serving on' "$LOG" | sed 's/.*(\(.*\))/\1/') \
+  LABEL=$label MODE=$(grep -m1 '^serving on' "$LOG" | sed 's/^[^(]*(\(.*\))$/\1/') \
   python3 - "$HERE/bench/prompts24.jsonl" "$PORT" "$NP" "$NTOK" <<'PY'
 import json, os, statistics as st, sys, urllib.request
 path, port, n, ntok = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
