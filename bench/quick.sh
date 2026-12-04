@@ -13,6 +13,10 @@ set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PORT=8191; NP=6; NTOK=128; PLAIN=0; SPECARM=0; THREADS=
 while [ $# -gt 0 ]; do case $1 in
+  --prompts|--tokens|--port|--threads)
+    # checked here: a missing value tripped `set -u`, and 0 or a word failed later inside Python with a traceback
+    case ${2:-} in ''|*[!0-9]*) echo "$1 takes a positive number (got: ${2:-nothing})" >&2; exit 2 ;; esac
+    [ -n "${2//0/}" ] || { echo "$1 takes a positive number (got: $2)" >&2; exit 2; } ;;&
   --plain) PLAIN=1 ;; --spec) SPECARM=1 ;; --prompts) NP=$2; shift ;; --tokens) NTOK=$2; shift ;; --port) PORT=$2; shift ;;
   --threads) THREADS=$2; shift ;;
   -h|--help) sed -n 2,11p "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
