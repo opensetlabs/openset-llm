@@ -1,0 +1,26 @@
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -1,4 +1,7 @@
+ #include "server-context.h"
++#if defined(__APPLE__)
++#include <mach-o/dyld.h>
++#endif
+ 
+ #include "server-chat.h"
+ #include "server-common.h"
+@@ -134,9 +137,14 @@
+         snprintf(b, sizeof(b), "%016llx", (unsigned long long) rsm_fnv(1469598103934665603ULL, head.data(), (size_t) f.gcount()));
+         d += std::string(" head=") + b;
+     }
+-#if defined(__linux__)
++#if defined(__linux__) || defined(__APPLE__)
+     {
++#if defined(__APPLE__)
++        std::filesystem::path exe;
++        { char pb[4096]; uint32_t pn = sizeof(pb); if (_NSGetExecutablePath(pb, &pn) == 0) exe = std::filesystem::canonical(pb, ec); }
++#else
+         const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
++#endif
+         const auto sz  = std::filesystem::file_size(exe, ec);
+         const auto mt  = std::filesystem::last_write_time(exe, ec).time_since_epoch().count();
+         d += " exe=" + std::to_string((unsigned long long) sz) + "@" + std::to_string((long long) mt);

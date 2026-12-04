@@ -20,11 +20,12 @@ curl -fsS "$BASE_URL/v1/models" | grep -q '"data"'
 echo "    OK"
 
 echo "==> 3/3 Running short completion on $BASE_URL/v1/chat/completions"
-START_MS=$(date +%s%3N 2>/dev/null || echo 0)
+now_ms() { python3 -c 'import time; print(int(time.time() * 1000))' 2>/dev/null || echo 0; }   # macOS date has no %N
+START_MS=$(now_ms)
 RESP=$(curl -fsS "$BASE_URL/v1/chat/completions" \
   -H "Content-Type: application/json" \
   -d '{"model":"openset-llm","max_tokens":16,"temperature":0,"messages":[{"role":"user","content":"Reply with the single word: ready"}]}')
-END_MS=$(date +%s%3N 2>/dev/null || echo 0)
+END_MS=$(now_ms)
 
 echo "$RESP" | grep -q '"choices"' || { echo "error: unexpected response: $RESP" >&2; exit 1; }
 if [ "$START_MS" != 0 ] && [ "$END_MS" != 0 ]; then
