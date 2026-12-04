@@ -19,12 +19,19 @@ echo "==> 2/3 Checking $BASE_URL/v1/models"
 curl -fsS "$BASE_URL/v1/models" | grep -q '"data"'
 echo "    OK"
 
+# Milliseconds since the epoch, or 0 where `date` has no %N (macOS and BusyBox print it literally, e.g. 17330000003N).
+now_ms() {
+  local t
+  t=$(date +%s%3N 2>/dev/null) || t=
+  case $t in ''|*[!0-9]*) echo 0 ;; *) echo "$t" ;; esac
+}
+
 echo "==> 3/3 Running short completion on $BASE_URL/v1/chat/completions"
-START_MS=$(date +%s%3N 2>/dev/null || echo 0)
+START_MS=$(now_ms)
 RESP=$(curl -fsS "$BASE_URL/v1/chat/completions" \
   -H "Content-Type: application/json" \
   -d '{"model":"openset-llm","max_tokens":16,"temperature":0,"messages":[{"role":"user","content":"Reply with the single word: ready"}]}')
-END_MS=$(date +%s%3N 2>/dev/null || echo 0)
+END_MS=$(now_ms)
 
 echo "$RESP" | grep -q '"choices"' || { echo "error: unexpected response: $RESP" >&2; exit 1; }
 if [ "$START_MS" != 0 ] && [ "$END_MS" != 0 ]; then
