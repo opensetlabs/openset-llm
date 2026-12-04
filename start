@@ -7,15 +7,18 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PREFIX=${OPENSET_LLM_HOME:-$HOME/.openset-llm}
-HOST=127.0.0.1; PORT=8080; WEBUI=1; args=("$@")
+HOST=127.0.0.1; PORT=8080; WEBUI=1; HELP=0; SERVER_FLAGS=0; args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
   case ${args[i]} in
     --host) HOST=${args[i+1]:-127.0.0.1} ;;
     --port) PORT=${args[i+1]:-8080} ;;
     --no-webui) WEBUI=0 ;;
+    --) SERVER_FLAGS=1 ;;   # llama-server flags follow (its last --host / --port still win, so keep reading those)
+    -h|--help) [ "$SERVER_FLAGS" = 1 ] || HELP=1 ;;
   esac
 done
-case "${1:-}" in -h|--help) sed -n '2,6p' "$0"; exit 0 ;; esac
+# anywhere among the options, not only first: --help must never start the first-run install
+[ "$HELP" = 1 ] && { sed -n '2,6p' "$0"; exit 0; }
 if ! { [ -x "$PREFIX/bin/llama-server" ] && [ -f "$PREFIX/models/model.gguf" ]; }; then
   echo "First run: installing (this downloads the model and can take a while)..."
   bash "$HERE/install.sh"
