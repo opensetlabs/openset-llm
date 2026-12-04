@@ -71,6 +71,8 @@ for numeric_name in PORT THREADS CTX MULTI DEPTH; do
   fi
   printf -v "$numeric_name" '%s' "$numeric_value"
 done
+# a TCP port is 16 bits; 0 lets llama-server pick a free one
+[ "$PORT" -le 65535 ] || { echo "--port takes a port number up to 65535 (got: $PORT)" >&2; exit 2; }
 CKPT=1; RESUME_MODE=full
 if [ "$MULTI" -ge 2 ]; then
   # X2: N streams share each pass over the weights. --ctx is per stream here. Speculation is off (X1/MTP + X2 is untested).
