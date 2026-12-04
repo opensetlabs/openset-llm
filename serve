@@ -205,7 +205,11 @@ if [ "$SPEC" = 1 ]; then
   fi
 fi
 export LD_LIBRARY_PATH="$BIN${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-SHOW=$HOST; [ "$HOST" = 0.0.0.0 ] && SHOW=127.0.0.1
+# a wildcard bind is opened through loopback; an IPv6 address goes in brackets in a URL (as in ./start)
+SHOW=$HOST
+case $HOST in 0.0.0.0) SHOW=127.0.0.1 ;; ::) SHOW=::1 ;; esac
+case $SHOW in *:*) SHOW=[$SHOW] ;; esac
+BIND=$HOST; case $BIND in *:*) BIND=[$BIND] ;; esac
 [ "$WEBUI" = 1 ] && echo "chat: open http://$SHOW:$PORT in a browser (the page answers once the model has loaded)" >&2
-echo "serving on http://$HOST:$PORT/v1 (speculation: $SPECNAME, streams: $NP, ctx: $CTX_TOTAL, thinking: $THINK, resume: $([ "$RESUME" = 0 ] && echo off || { [ "$RESUME_MODE" = prefix ] && echo "on (shared prefix)" || echo on; }))" >&2
+echo "serving on http://$BIND:$PORT/v1 (speculation: $SPECNAME, streams: $NP, ctx: $CTX_TOTAL, thinking: $THINK, resume: $([ "$RESUME" = 0 ] && echo off || { [ "$RESUME_MODE" = prefix ] && echo "on (shared prefix)" || echo on; }))" >&2
 exec "$BIN/llama-server" "${args[@]}" "${EXTRA[@]}"
