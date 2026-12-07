@@ -124,6 +124,15 @@ need_tools=()
 command -v curl >/dev/null || need_tools+=(curl)
 command -v python3 >/dev/null || need_tools+=(python3)
 BUILD=1; { [ -n "$BIN_URL" ] || [ "$MODEL_ONLY" = 1 ]; } && BUILD=0
+# An engine already built from these sources leaves this run no engine work, so decide the cache here,
+# before the tool checks: a cached install must not be asked for a compiler it will not use.
+if [ "$BUILD" = 1 ]; then
+  stamp="$FORK_SHA portable=$PORTABLE $(cat "$HERE/install.sh" "$HERE/patches/apply.sh" "$HERE"/patches/*.patch "$HERE"/kernels/* | cksum | cut -d' ' -f1)"
+  if [ -x "$PREFIX/bin/llama-server" ] && [ "$(cat "$PREFIX/bin/.stamp" 2>/dev/null)" = "$stamp" ]; then
+    say "Engine already built for this source; skipping the build"
+    BUILD=0
+  fi
+fi
 NEED_GIT=$BUILD
 if [ "$MTP" = 1 ] && [ ! -f "$PREFIX/models/model.gguf" ] && [ ! -d "$PREFIX/llama.cpp/gguf-py" ]; then NEED_GIT=1; fi
 if [ "$NEED_GIT" = 1 ]; then command -v git >/dev/null || need_tools+=(git); fi
@@ -230,12 +239,8 @@ elif [ -n "$BIN_URL" ]; then
        Run plain ./install.sh to build the engine here instead."
   fi
   publish_bin_update
-else
-  stamp="$FORK_SHA portable=$PORTABLE $(cat "$HERE/install.sh" "$HERE/patches/apply.sh" "$HERE"/patches/*.patch "$HERE"/kernels/* | cksum | cut -d' ' -f1)"
 fi
-if [ "$BUILD" = 1 ] && [ -x "$PREFIX/bin/llama-server" ] && [ "$(cat "$PREFIX/bin/.stamp" 2>/dev/null)" = "$stamp" ]; then
-  say "Engine already built for this source; skipping the build"
-elif [ "$BUILD" = 1 ]; then
+if [ "$BUILD" = 1 ]; then
   if [ ! -d "$SRC/.git" ]; then
     say "Cloning PrismML llama.cpp @ ${FORK_SHA:0:7}"
     for try in 1 2 3; do   # GitHub drops a connection now and then
