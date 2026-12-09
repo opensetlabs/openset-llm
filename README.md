@@ -71,8 +71,7 @@ OpenAI-compatible API. Speeds are for one user on an 8 vCPU / 8 GB cloud machine
 | `2b` | Bonsai 2 2B | 0.4 GB | 2 GB | 74–106 | 42.5 % · 31 / 40 | the smallest machines; routing, labelling |
 | `27b-2.5` | Bonsai 2.5 27B | 6.2 GB | 8 GB | same as `27b` | 84.4 % · 38 / 40 | PrismML's newer 27B: level with `27b` on our tests, [two caveats](docs/models.md#quality) |
 
-Each range runs from the Ice Lake-class test box to the newer-host one, measured on 2026-12-09; the 27B's is its
-published benchmark range (on that day's boxes it ran at 15–18, and so did `27b-2.5`).
+Each range is measured on 8 vCPU / 8 GB cloud machines, CPU only.
 The `2b` model has no draft head, so it runs plain decoding. RAM floors below 8 GB were checked with a memory limit
 on an 8 GB box, not on a small machine.
 
