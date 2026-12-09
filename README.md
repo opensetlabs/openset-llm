@@ -304,8 +304,6 @@ five minutes:
 openset-llm is built in the open. The last three releases (0.3.5 to 0.3.7) were all contributors' fixes, and the
 9B model in this one started as a community proposal. Thank you.
 
-<a href="https://github.com/opensetlabs/openset-llm/graphs/contributors"><img src="https://contrib.rocks/image?repo=opensetlabs/openset-llm" alt="Contributors to openset-llm"></a>
-
 - **Tell us how fast it is on your CPU.** Run `./bench/quick.sh --plain` and paste the block it prints as a
   ["Measurement on my machine" issue](https://github.com/opensetlabs/openset-llm/issues/new/choose). Laptops,
   desktops and AVX2-only chips are the numbers we lack most.
