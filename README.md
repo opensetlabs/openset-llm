@@ -20,7 +20,7 @@
   <a href="https://github.com/opensetlabs/openset-llm/network/members"><img alt="GitHub forks" src="https://img.shields.io/github/forks/opensetlabs/openset-llm?style=flat&color=blue"></a>
   <a href="https://github.com/opensetlabs/openset-llm/graphs/contributors"><img alt="Contributors" src="https://img.shields.io/github/contributors/opensetlabs/openset-llm?color=blueviolet"></a>
   <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-blue"></a>
-  <img alt="Platform: Linux x86-64, AVX-512 or AVX2" src="https://img.shields.io/badge/platform-Linux%20x86--64%20%C2%B7%20AVX--512%20or%20AVX2-lightgrey">
+  <img alt="Platform: Linux x86-64, AVX-512 or AVX2; macOS on Apple Silicon" src="https://img.shields.io/badge/platform-Linux%20x86--64%20%C2%B7%20AVX--512%20or%20AVX2%20%C2%B7%20macOS%20Apple%20Silicon-lightgrey">
   <img alt="API: OpenAI-compatible" src="https://img.shields.io/badge/API-OpenAI--compatible-brightgreen">
   <img alt="GPU: none" src="https://img.shields.io/badge/GPU-none-black">
 </p>
@@ -34,7 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/opensetlabs/openset-llm/main/get.sh
 openset-llm
 ```
 
-<p align="center"><sub>Linux (or WSL2), an x86-64 CPU with AVX-512 (fastest) or AVX2. No clone and no compiler: it installs the engine already built, downloads the model, then opens a chat page. The default is the 27B model (8 GB of RAM); <a href="#pick-your-model">smaller ones</a> run in less.</sub></p>
+<p align="center"><sub>Linux (or WSL2), an x86-64 CPU with AVX-512 (fastest) or AVX2. No clone and no compiler: it installs the engine already built, downloads the model, then opens a chat page. The default is the 27B model (8 GB of RAM); <a href="#pick-your-model">smaller ones</a> run in less. On a Mac with Apple Silicon and 16 GB, build from source: <a href="docs/install.md#mac">Mac</a>.</sub></p>
 
 | **17–20 tok/s** | **41–44 tok/s** | **4.2–4.3× / 3.1×** | **8 GB, no GPU** |
 |---|---|---|---|
@@ -242,7 +242,7 @@ context on 8 GB. Memory budget, long context, `--multi` and LoRA adapters: [docs
 | Intel Xeon Cascade Lake / Cooper Lake | partial fast path (AVX-512 VNNI, no VBMI) | 0.67–0.82× the full path, measured with that build on Ice Lake / Zen 4 boxes |
 | Intel Core (12th gen and newer, and older ones without AVX-512), AMD Zen 1 to 3, Skylake-SP / -X | 256-bit kernels (AVX2, AVX-VNNI where present) | measured on Ice Lake server VMs with AVX-512 disabled: 0.7× of the AVX-512 path for the 27B model, 3.5× the fork's own kernel |
 | ARM64 Linux | fallback: the fork's kernel | builds; untested |
-| Apple Silicon | not supported by `install.sh` yet | use PrismML's Metal build; a port is in review ([#177](https://github.com/opensetlabs/openset-llm/pull/177)) |
+| Apple Silicon (macOS, 16 GB or more) | GPU through Metal, with our multi-token kernel for speculation | 27B model measured on an M2: 10.4 tok/s, 6.8 with plain decoding ([Mac](docs/install.md#mac)) |
 
 The full table, every measurement and the commands for AVX2 machines: [docs/cpus.md](docs/cpus.md).
 
@@ -252,6 +252,11 @@ The full table, every measurement and the commands for AVX2 machines: [docs/cpus
   the AVX2 path was measured on Ice Lake server VMs with AVX-512 disabled ([docs/cpus.md](docs/cpus.md)). The 8 vCPU
   of our test boxes behave like 8 physical cores; a typical cloud 8 vCPU (AWS / GCP / Azure) is 4 cores, so expect
   lower absolute speed there.
+- **Macs: one chip and one model measured.** Apple Silicon numbers are from an M2 with 16 GB and the default 27B
+  model; M1, M3, M4, the Pro, Max and Ultra chips, and the other models are untested there. With speculation on,
+  greedy replies matched plain decoding on 8/12 prompts: the GPU's multi-token path rounds slightly differently, so
+  near-ties can flip. `./serve --cpu` (a NEON kernel) is slower than Metal and was measured on that M2 only; on ARM
+  Linux the kernel is built but off ([docs/mac-cpu-mode.md](docs/mac-cpu-mode.md)).
 - **Memory floors are enforced:** the installer stops on a machine below a model's floor (8 GB for the 27B models,
   4 GB for `9b` and `4b`, 2 GB for `2b`), because the system would swap or kill the server.
 - **Context is 4,096 tokens by default.** With a 27B model on a machine under 12 GB, `serve` switches to plain
@@ -291,7 +296,8 @@ five minutes:
 |---|---|
 | [docs/models.md](docs/models.md) | every model: files, memory, speed, quality, what was not measured |
 | [docs/benchmarks.md](docs/benchmarks.md) | the 27B benchmark in full: engines, long context, agent loops, quality |
-| [docs/install.md](docs/install.md) | Linux, Docker, Windows (WSL2), cloud, prebuilt binaries |
+| [docs/install.md](docs/install.md) | Linux, Docker, Windows (WSL2), Mac, cloud, prebuilt binaries |
+| [docs/mac-cpu-mode.md](docs/mac-cpu-mode.md) | `./serve --cpu` on a Mac: the opt-in NEON CPU mode, its speed and limits |
 | [docs/integrations.md](docs/integrations.md) | OpenAI SDK, curl, coding agents, Open WebUI |
 | [docs/tuning.md](docs/tuning.md) | memory budget, long context, `--multi`, LoRA adapters |
 | [docs/cpus.md](docs/cpus.md) | which CPUs get which kernels, and the AVX2 measurements |
@@ -314,7 +320,6 @@ openset-llm is built in the open. The last three releases (0.3.5 to 0.3.7) were 
 
 What is being worked on in the open. No dates: each lands when it is measured and reviewed.
 
-- **macOS on Apple Silicon** ([#177](https://github.com/opensetlabs/openset-llm/pull/177), [#79](https://github.com/opensetlabs/openset-llm/issues/79))
 - **Native Windows** ([#170](https://github.com/opensetlabs/openset-llm/pull/170), [#161](https://github.com/opensetlabs/openset-llm/pull/161))
 - **ARM64 kernels** ([#11](https://github.com/opensetlabs/openset-llm/issues/11))
 - **More models** ([#156](https://github.com/opensetlabs/openset-llm/issues/156))

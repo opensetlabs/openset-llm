@@ -2,6 +2,51 @@
 
 All notable changes to openset-llm. Dates are YYYY-MM-DD.
 
+## Unreleased
+
+Macs with Apple Silicon: the model runs on the GPU through Metal, with speculative decoding on.
+
+Added
+
+- macOS on Apple Silicon (16 GB or more): `./install.sh` builds the fork and patches with Metal, `./serve` puts every
+  layer on the GPU and drafts 2 tokens ahead, and `./start` opens the chat page with `open`. Measured on an M2 /
+  16 GB: 10.37 tok/s with speculation, 6.83 tok/s plain decoding (1.48× per-prompt median, 12 prompts). Intel Macs,
+  Macs under 16 GB, `--portable`, `--prebuilt` and `--bin-url` are refused with a reason; `--kv8` / `--kv6` /
+  `--kv5`, `--fl128` and `--multi` are CPU-engine features and are refused on a Mac.
+  Measured with the default 27B model only; the 16 GB floor applies to the 27B models, and the smaller models
+  (`--model 9b`, `4b`, `2b`) are untested on a Mac.
+- Patch 0012: the fork's multi-column Metal kernel for the ternary weights, which checks speculative drafts, picks
+  its rows per SIMD group by column count (4–7 % faster 2- and 3-token checks on an M2). It is used only when
+  `GGML_METAL_PTQ1_MULTICOL=1`, which `serve` sets on a Mac: without it a 2-token check runs at 2.94 tok/s on an M2
+  instead of 10.9, and speculation is slower than plain decoding.
+- Patch 0011: on macOS, resume fingerprints the engine binary through `_NSGetExecutablePath`, so a rebuilt engine
+  does not load prefix states an older one wrote.
+- `tests/test_macos_paths.py`: the Mac branches of `install.sh --check` and `serve`, run on Linux CI with a fake
+  `uname` and `sysctl`.
+- `./serve --cpu` on a Mac (opt-in, experimental): runs on the CPU with a new NEON kernel for the ternary weights
+  (`kernels/ptq1-neon.inc`, 2-bit panels, `SDOT`, bit-exact against a scalar reference in `tests/kernel_neon.c`)
+  instead of the GPU. About half the speed of Metal on an M2: 5.43 tok/s with speculation 2 ahead (median of 6
+  prompts) against 10.37, and 3.93 against 6.83 plain; about 1.4× the fork's own CPU kernel. `--multi`, `--kv8` /
+  `--kv6` / `--kv5` and `--fl128` are refused. The kernel is on by default on macOS only; on ARM Linux it is built but off
+  (`GGML_PTQ1_NEON=1`), because it is not measured there. See `docs/mac-cpu-mode.md`.
+
+Changed
+
+- `install.sh`, `serve`, `start` and `bench/quick.sh` run under the bash 3.2 that macOS ships (no `;;&`; empty arrays
+  are safe under `set -u`).
+- `bench/quick.sh` reports the chip, cores and memory on a Mac.
+- `kernels/ptq1-avx2.inc`: the scheduler (`ptq1a_mul_mat`) moved out of the AVX2 block so the NEON kernel shares it;
+  the x86 kernels are unchanged.
+- `kernels/ptq1-drop.h`: on macOS the source pages of a repacked weight are deactivated (never discarded), so the
+  GGUF copy and the repacked copy do not both stay in RAM. Linux is unchanged.
+- New patches, so the next `./install.sh` rebuilds the engine once. On Linux the engine behaves as before: both
+  patches only change macOS and Metal code.
+
+Fixed
+
+- `bench/quick.sh` read the server mode from the last `(` of the "serving on" line, so `resume: on (shared prefix)`
+  came out as `shared prefix)`.
+
 ## 0.3.8 (2026-12-09)
 
 More models: four more of PrismML's ternary Bonsai models install with one flag, next to the default 27B. The

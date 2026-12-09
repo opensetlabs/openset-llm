@@ -447,7 +447,11 @@ static void ptq1a_gemm(const ptq1p_entry * e, const uint8_t * acts, size_t cb, i
     }
 }
 
-#ifndef PTQ1F_NO_GGML
+#else
+#include "ptq1-neon.inc"   // AArch64 NEON + dot product: the same ptq1a_* kernels on a 2-bit layout (PTQ1A_OK 0 anywhere else)
+#endif
+
+#if PTQ1A_OK && !defined(PTQ1F_NO_GGML)
 static ptq1p_entry * ptq1a_list = NULL;
 static pthread_mutex_t ptq1a_mu = PTHREAD_MUTEX_INITIALIZER;
 static int ptq1a_smallm_cache = -1;
@@ -515,7 +519,4 @@ static bool ptq1a_mul_mat(const struct ggml_compute_params * params, struct ggml
     }
     return true;
 }
-#endif
-#else
-#define PTQ1A_OK 0
 #endif

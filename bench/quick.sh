@@ -14,11 +14,14 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PORT=8191; NP=6; NTOK=128; PLAIN=0; SPECARM=0; THREADS=; MODEL=; CTX=
-while [ $# -gt 0 ]; do case $1 in
-  --prompts|--tokens|--port|--threads|--ctx)
+while [ $# -gt 0 ]; do
+  # (a separate case, not ;;& fall-through: macOS ships bash 3.2)
+  case $1 in --prompts|--tokens|--port|--threads|--ctx)
     # checked here: a missing value tripped `set -u`, and 0 or a word failed later inside Python with a traceback
     case ${2:-} in ''|*[!0-9]*) echo "$1 takes a positive number (got: ${2:-nothing})" >&2; exit 2 ;; esac
-    [ -n "${2//0/}" ] || { echo "$1 takes a positive number (got: $2)" >&2; exit 2; } ;;&
+    [ -n "${2//0/}" ] || { echo "$1 takes a positive number (got: $2)" >&2; exit 2; } ;;
+  esac
+  case $1 in
   --plain) PLAIN=1 ;; --spec) SPECARM=1 ;; --prompts) NP=$2; shift ;; --tokens) NTOK=$2; shift ;; --port) PORT=$2; shift ;;
   --threads) THREADS=$2; shift ;; --ctx) CTX=$2; shift ;;
   --model) [ -n "${2:-}" ] || { echo "--model takes a model id (27b, 27b-2.5, 9b, 4b or 2b)" >&2; exit 2; }; MODEL=$2; shift ;;
@@ -53,7 +56,7 @@ arm() {   # arm <label> <serve args...>: one server, NP prompts, one result line
   if [ "$ready" = 0 ]; then
     echo "the server did not answer on port $PORT within 300 s:" >&2; tail -5 "$LOG" >&2; exit 1
   fi
-  LABEL=$label MODE=$(grep -m1 '^serving on' "$LOG" | sed 's/.*(\(.*\))/\1/') \
+  LABEL=$label MODE=$(grep -m1 '^serving on' "$LOG" | sed 's/^serving on [^ ]* (\(.*\))$/\1/') \
   python3 - "$HERE/bench/prompts24.jsonl" "$PORT" "$NP" "$NTOK" <<'PY'
 import json, os, statistics as st, sys, urllib.request
 path, port, n, ntok = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
@@ -74,11 +77,19 @@ PY
   stop
 }
 
-cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ //')
-flags=" $(grep -m1 '^flags' /proc/cpuinfo | cut -d: -f2) "
-simd=; for f in avx2 avx_vnni avx512f avx512bw avx512_vnni avx512vbmi; do case "$flags" in *" $f "*) simd="$simd $f" ;; esac; done
-cores=$(lscpu 2>/dev/null | awk -F: '/^Core\(s\) per socket/ {c=$2} /^Socket\(s\)/ {s=$2} END {if (c && s) print c * s}')
-ram=$(awk '/^MemTotal:/ {printf "%.1f", $2 / 1048576}' /proc/meminfo)
+if [ "$(uname -s)" = Darwin ]; then   # macOS: no /proc; the model runs on the GPU (Metal)
+  cpu=$(sysctl -n machdep.cpu.brand_string)
+  cores=$(sysctl -n hw.physicalcpu); threads=$(sysctl -n hw.logicalcpu)
+  simd=" none: the GPU (Metal) runs the model"
+  ram=$(awk -v b="$(sysctl -n hw.memsize)" 'BEGIN {printf "%.1f", b / 1073741824}')
+else
+  cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ //')
+  flags=" $(grep -m1 '^flags' /proc/cpuinfo | cut -d: -f2) "
+  simd=; for f in avx2 avx_vnni avx512f avx512bw avx512_vnni avx512vbmi; do case "$flags" in *" $f "*) simd="$simd $f" ;; esac; done
+  cores=$(lscpu 2>/dev/null | awk -F: '/^Core\(s\) per socket/ {c=$2} /^Socket\(s\)/ {s=$2} END {if (c && s) print c * s}')
+  threads=$(nproc)
+  ram=$(awk '/^MemTotal:/ {printf "%.1f", $2 / 1048576}' /proc/meminfo)
+fi
 commit=$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo "no git checkout")
 echo "measuring: $NP prompts x $NTOK tokens per row (a few minutes)..." >&2
 # Keep arms in this shell: command substitution disables errexit and hides PID
@@ -96,7 +107,7 @@ cat <<OUT
 
 **openset-llm quick check** (\`bench/quick.sh\`, commit $commit, $(date -u +%Y-%m-%d))
 
-- CPU: $cpu, ${cores:-?} cores / $(nproc) threads${THREADS:+ (run with --threads $THREADS)}
+- CPU: $cpu, ${cores:-?} cores / $threads threads${THREADS:+ (run with --threads $THREADS)}
 - SIMD:${simd:- none of avx2 / avx512}
 - RAM: $ram GiB, $(uname -sr)
 

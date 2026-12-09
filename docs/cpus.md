@@ -15,7 +15,7 @@ AVX-VNNI where the CPU has it); one without AVX2 still runs, on the fork's own k
 | Intel Core 12th gen and newer (Alder / Raptor / Meteor / Arrow Lake) | AVX2 + AVX-VNNI | 256-bit kernels, VNNI dot product | not measured on such a CPU; the kernels were checked bit-exact, and the engine gave the same reply, under an emulated Alder Lake |
 | Intel Core before 12th gen without AVX-512, AMD Zen 1 to 3 (Ryzen 1000–5000, EPYC 7001–7003) | AVX2 | 256-bit kernels | **measured on Ice Lake server VMs with AVX-512 disabled** ([table](cpus.md#cpus-without-avx-512)): 6.1–7.7 tok/s plain decoding, 3.5× the fork's own kernel on the same box, 0.7× of the AVX-512 path |
 | ARM64 Linux (Graviton, Ampere, Raspberry Pi 5) | NEON | fallback: fork's kernel | builds; untested |
-| Apple Silicon | — | not supported by `install.sh`: use PrismML's Metal build | — |
+| Apple Silicon (macOS, 16 GB+) | GPU: Metal | Metal build; speculation through our multi-token kernel | **M2 measured** (16 GB, 27B model, 12 prompts, 2026-11-28): `./serve` 10.4 tok/s, plain decoding 6.8 ([Mac](install.md#mac)); opt-in CPU mode with a NEON kernel: 5.4 / 3.9 ([mac-cpu-mode.md](mac-cpu-mode.md)) |
 
 ## CPUs without AVX-512
 

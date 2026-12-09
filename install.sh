@@ -2,6 +2,7 @@
 # install.sh: build (or fetch) the engine and download the model. Then run ./serve.
 #
 #   ./install.sh                 # CPU check, build for this machine, download + prepare the model
+#                                #   (Linux x86-64 / ARM64, or macOS on Apple Silicon: a Metal GPU build, 16 GB+ RAM)
 #   ./install.sh --portable      # build one binary set for every x86-64 CPU (picks the best kernel at run time:
 #                                #   AVX-512 where the CPU has it, the 256-bit AVX2 / AVX-VNNI kernels where it does not)
 #   ./install.sh --prebuilt      # fetch the engine built for the latest release instead of building (no compiler
@@ -28,6 +29,10 @@ FORK_SHA=e3de715222b2667c54a267441159a5729f11155e
 HF=${HF_ENDPOINT:-https://huggingface.co}
 MODEL=${OPENSET_LLM_MODEL:-}
 ENGINE_DISK_GB=2        # what the engine needs on its own: the free-disk floor below
+# Apple Silicon: the model runs on the GPU, in unified memory. Metal lets one process keep only part of RAM resident on
+# the GPU (12 GB of 16 GB on an M2, so roughly 5 GB on an 8 GB Mac), and the model needs 6.2 GB, so 16 GB is the minimum.
+MIN_RAM_KB_MAC=15000000
+OS=$(uname -s)
 
 PORTABLE=0; BIN_URL=${OPENSET_LLM_BIN_URL:-}; MTP=1; CHECK_ONLY=0; MODEL_ONLY=0; PREBUILT=0; ENGINE_ID_ONLY=0
 RELEASE_URL=${OPENSET_LLM_RELEASE_URL:-https://github.com/opensetlabs/openset-llm/releases/latest/download}
@@ -58,7 +63,8 @@ if [ "$ENGINE_ID_ONLY" = 1 ]; then engine_id; exit 0; fi
 if [ "$PREBUILT" = 1 ]; then
   [ -z "$BIN_URL" ] || die "--prebuilt and --bin-url cannot be used together"
   [ "$PORTABLE" = 0 ] || die "--prebuilt and --portable cannot be used together"
-  case $(uname -m) in x86_64|amd64) ;; *) die "prebuilt engines exist for x86-64 Linux only; run plain ./install.sh to build here" ;; esac
+  { [ "$OS" = Linux ] && case $(uname -m) in x86_64|amd64) true ;; *) false ;; esac; } \
+    || die "prebuilt engines exist for x86-64 Linux only; run plain ./install.sh to build here"
   BIN_URL=$RELEASE_URL/$RELEASE_TARBALL
 fi
 
@@ -113,6 +119,13 @@ MIN_DISK_GB=$((MODEL_PEAK_GB + ENGINE_DISK_GB))   # a fresh install's model peak
 # ---------------------------------------------------------------- CPU check
 cpu_path() {
   local arch flags; arch=$(uname -m)
+  if [ "$OS" = Darwin ]; then
+    case $arch in
+      arm64) echo "metal|Apple Silicon: Metal GPU build (M2: 6.8 tok/s plain, 10.4 with speculation)" ;;
+      *) echo "unsupported|Intel Macs are not supported (no AVX-512 build for macOS, and the GPU path needs Apple Silicon)" ;;
+    esac
+    return
+  fi
   case $arch in
     x86_64|amd64)
       flags=" $(grep -m1 '^flags' /proc/cpuinfo 2>/dev/null | cut -d: -f2) "
@@ -136,20 +149,36 @@ cpu_path() {
     *) echo "unsupported|$arch is not supported" ;;
   esac
 }
-[ "$(uname -s)" = Linux ] || die "Linux only for now (on a Mac, PrismML's Metal build is the faster choice)."
+case $OS in Linux|Darwin) ;; *) die "Linux or macOS (Apple Silicon) only." ;; esac
+if [ "$OS" = Darwin ]; then
+  [ "$PORTABLE" = 0 ] || die "--portable builds the x86-64 Linux kernel set; on a Mac run plain ./install.sh"
+  [ -z "$BIN_URL" ] || die "prebuilt engines exist for x86-64 Linux only; on a Mac run plain ./install.sh"
+fi
 CPU=$(cpu_path); CPU_KIND=${CPU%%|*}
-say "CPU: $(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2 | sed 's/^ //' || uname -m)"
+if [ "$OS" = Darwin ]; then
+  say "CPU: $(sysctl -n machdep.cpu.brand_string 2>/dev/null || uname -m)"
+else
+  say "CPU: $(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2 | sed 's/^ //' || uname -m)"
+fi
 say "Path: ${CPU#*|}"
 [ "$CPU_KIND" = unsupported ] && die "${CPU#*|}"
 
 # ---------------------------------------------------------------- RAM / disk check
-mem_kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+if [ "$OS" = Darwin ]; then
+  mem_kb=$(( $(sysctl -n hw.memsize) / 1024 ))
+else
+  mem_kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+fi
 if [ -r /sys/fs/cgroup/memory.max ]; then           # containers: the cgroup limit is what counts
   lim=$(cat /sys/fs/cgroup/memory.max)
   [ "$lim" != max ] && [ $((lim / 1024)) -lt "$mem_kb" ] && mem_kb=$((lim / 1024))
 fi
 say "RAM: $((mem_kb / 1024)) MiB"
 say "Model: $MODEL"
+if [ "$OS" = Darwin ] && [ "$MIN_RAM_KB" -ge 7600000 ] && [ "$mem_kb" -lt "$MIN_RAM_KB_MAC" ]; then
+  die "on a Mac the $MODEL model needs at least 16 GB of RAM (found $((mem_kb / 1024)) MiB).
+       The model runs on the GPU, and macOS lets the GPU keep only part of RAM resident: too little for the 6.2 GB model here."
+fi
 if [ "$mem_kb" -lt "$MIN_RAM_KB" ]; then
   hint=; small=
   if [ "$MIN_RAM_KB" -gt 3500000 ] && [ "$mem_kb" -ge 3500000 ]; then small=9b
@@ -227,6 +256,10 @@ if [ "$BUILD" = 1 ] && ! command -v cmake >/dev/null; then   # no apt/sudo: cmak
 fi
 for t in curl python3; do command -v $t >/dev/null || die "missing $t"; done
 if [ "$NEED_GIT" = 1 ]; then command -v git >/dev/null || die "missing git; install git to build the engine or fetch the MTP reader"; fi
+if [ "$BUILD" = 1 ] && [ "$OS" = Darwin ]; then
+  xcode-select -p >/dev/null 2>&1 && command -v c++ >/dev/null \
+    || die "missing the Xcode Command Line Tools (the compiler). Install them with: xcode-select --install"
+fi
 if [ "$BUILD" = 1 ]; then for t in cmake c++; do command -v $t >/dev/null || die "missing $t. On Ubuntu or Debian: sudo apt install -y build-essential cmake git (or use --bin-url)"; done; fi
 
 # ---------------------------------------------------------------- engine
@@ -318,7 +351,10 @@ if [ "$BUILD" = 1 ]; then
   sh "$HERE/patches/apply.sh" "$SRC"
   gen=(); command -v ninja >/dev/null && gen=(-G Ninja)
   common=(-DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF)
-  if [ "$PORTABLE" = 1 ]; then
+  if [ "$OS" = Darwin ]; then
+    say "Building for Apple Silicon (Metal)"
+    flags=(-DGGML_METAL=ON -DGGML_NATIVE=ON -DBUILD_SHARED_LIBS=OFF)
+  elif [ "$PORTABLE" = 1 ]; then
     say "Building (portable: every x86-64 kernel variant, chosen at run time)"
     flags=(-DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON
            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON "-DCMAKE_INSTALL_RPATH=\$ORIGIN")
@@ -327,19 +363,23 @@ if [ "$BUILD" = 1 ]; then
     flags=(-DGGML_NATIVE=ON -DBUILD_SHARED_LIBS=OFF)
   fi
   rm -rf "$SRC/build"
-  cmake -S "$SRC" -B "$SRC/build" "${gen[@]}" "${common[@]}" "${flags[@]}" >"$PREFIX/build.log" 2>&1 \
+  cmake -S "$SRC" -B "$SRC/build" ${gen[@]+"${gen[@]}"} "${common[@]}" "${flags[@]}" >"$PREFIX/build.log" 2>&1 \
     || { tail -20 "$PREFIX/build.log"; die "cmake configure failed (log: $PREFIX/build.log)"; }
   # containers: nproc can be the host's thread count (seen: 64 under an 8-CPU, 16 GB limit), and 64 compilers OOM
   # the box. Cap the jobs by the cgroup CPU quota and by ~1 GiB of free memory per job.
-  jobs=$(nproc)
-  if [ -r /sys/fs/cgroup/cpu.max ]; then
-    read -r q p < /sys/fs/cgroup/cpu.max
-    [ "$q" != max ] && [ $(( (q + p - 1) / p )) -lt "$jobs" ] && jobs=$(( (q + p - 1) / p ))
-  fi
-  free_kb=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
-  if [ -r /sys/fs/cgroup/memory.max ] && [ "$(cat /sys/fs/cgroup/memory.max)" != max ]; then
-    cg_kb=$(( ($(cat /sys/fs/cgroup/memory.max) - $(cat /sys/fs/cgroup/memory.current 2>/dev/null || echo 0)) / 1024 ))
-    [ "$cg_kb" -lt "$free_kb" ] && free_kb=$cg_kb
+  if [ "$OS" = Darwin ]; then   # no /proc: every core, and ~1 GiB of RAM per job
+    jobs=$(sysctl -n hw.ncpu); free_kb=$mem_kb
+  else
+    jobs=$(nproc)
+    if [ -r /sys/fs/cgroup/cpu.max ]; then
+      read -r q p < /sys/fs/cgroup/cpu.max
+      [ "$q" != max ] && [ $(( (q + p - 1) / p )) -lt "$jobs" ] && jobs=$(( (q + p - 1) / p ))
+    fi
+    free_kb=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+    if [ -r /sys/fs/cgroup/memory.max ] && [ "$(cat /sys/fs/cgroup/memory.max)" != max ]; then
+      cg_kb=$(( ($(cat /sys/fs/cgroup/memory.max) - $(cat /sys/fs/cgroup/memory.current 2>/dev/null || echo 0)) / 1024 ))
+      [ "$cg_kb" -lt "$free_kb" ] && free_kb=$cg_kb
+    fi
   fi
   [ $((free_kb / 1048576)) -lt "$jobs" ] && jobs=$((free_kb / 1048576))
   [ "$jobs" -lt 1 ] && jobs=1
@@ -372,13 +412,13 @@ get() {   # repo file dest [revision [sha256]]
   say "Downloading $1/$2"
   local auth=(); [ -n "${HF_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $HF_TOKEN")
   local url=$HF/$1/resolve/${4:-main}/$2
-  if curl -fL --retry 5 -C - "${auth[@]}" -o "$3.part" "$url"; then
+  if curl -fL --retry 5 -C - ${auth[@]+"${auth[@]}"} -o "$3.part" "$url"; then
     :
   else
     download_status=$?
     if [ "$download_status" = 33 ]; then
       say "The server does not support resuming $2; restarting the download"
-      curl -fL --retry 5 "${auth[@]}" -o "$3.part" "$url" \
+      curl -fL --retry 5 ${auth[@]+"${auth[@]}"} -o "$3.part" "$url" \
         || die "the download of $2 failed; run ./install.sh again to resume it"
     else
       die "the download of $2 failed; run ./install.sh again to resume it"
