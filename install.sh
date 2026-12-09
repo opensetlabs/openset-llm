@@ -10,6 +10,13 @@
 #   ./install.sh --no-mtp        # skip the speculative-decoding head (saves 1.4 GB of download; 1.4-1.9x slower)
 #   ./install.sh --check         # only print what this machine will get, then exit
 #   ./install.sh --model-only    # keep the engine already in $OPENSET_LLM_HOME/bin, just fetch + prepare the model
+#   ./install.sh --model ID      # which model to prepare (also OPENSET_LLM_MODEL=ID); ./serve then starts it by default:
+#                                #   27b      Ternary Bonsai 2 27B   (the default; 8 GB of RAM, 7.3 GB of download)
+#                                #   27b-2.5  Ternary Bonsai 2.5 27B (8 GB of RAM, 6.2 GB of download)
+#                                #   9b       Ternary Bonsai 2 9B    (4 GB of RAM, 4.7 GB of download, 2.3 GB kept)
+#                                #   4b       Ternary Bonsai 2 4B    (4 GB of RAM, 2.2 GB of download, 1.1 GB kept)
+#                                #   2b       Ternary Bonsai 2 2B    (2 GB of RAM, 0.4 GB of download; plain decoding)
+#                                # Each model has its own folder, so installing one never removes another.
 #
 # Everything goes to $OPENSET_LLM_HOME (default ~/.openset-llm). Model weights come from Hugging Face; nothing is redistributed.
 set -euo pipefail
@@ -19,13 +26,8 @@ PREFIX=${OPENSET_LLM_HOME:-$HOME/.openset-llm}
 FORK_URL=https://github.com/PrismML-Eng/llama.cpp
 FORK_SHA=e3de715222b2667c54a267441159a5729f11155e
 HF=${HF_ENDPOINT:-https://huggingface.co}
-BASE_REPO=prism-ml/Ternary-Bonsai-2-27B-gguf;  BASE_FILE=Ternary-Bonsai-2-27B-PTQ1_0.gguf
-MTP_REPO=unsloth/Qwen3.8-27B-GGUF;             MTP_FILE=MTP/mtp-Qwen3.8-27B-Q4_0.gguf
-MIN_RAM_KB=7600000      # an "8 GB" machine reports ~7.6-8.1 GB; the server's resident set is ~7.0 GB
-MODEL_PEAK_GB=13        # base 6.0 + MTP sidecar 1.4 + grafted model 6.2 at peak (13.6, rounded down);
-                        #   update it with the model: MIN_DISK_GB and the floor below are derived from it
+MODEL=${OPENSET_LLM_MODEL:-}
 ENGINE_DISK_GB=2        # what the engine needs on its own: the free-disk floor below
-MIN_DISK_GB=$((MODEL_PEAK_GB + ENGINE_DISK_GB))   # 15: a fresh install's model peak plus the engine
 
 PORTABLE=0; BIN_URL=${OPENSET_LLM_BIN_URL:-}; MTP=1; CHECK_ONLY=0; MODEL_ONLY=0; PREBUILT=0; ENGINE_ID_ONLY=0
 RELEASE_URL=${OPENSET_LLM_RELEASE_URL:-https://github.com/opensetlabs/openset-llm/releases/latest/download}
@@ -39,7 +41,9 @@ while [ $# -gt 0 ]; do
     --no-mtp) MTP=0 ;;
     --check) CHECK_ONLY=1 ;;
     --model-only) MODEL_ONLY=1 ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    --model) [ $# -ge 2 ] || { echo "--model needs a model id (27b, 27b-2.5, 9b, 4b or 2b)" >&2; exit 2; }; MODEL=$2; shift ;;
+    --model=*) MODEL=${1#--model=} ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -57,6 +61,54 @@ if [ "$PREBUILT" = 1 ]; then
   case $(uname -m) in x86_64|amd64) ;; *) die "prebuilt engines exist for x86-64 Linux only; run plain ./install.sh to build here" ;; esac
   BIN_URL=$RELEASE_URL/$RELEASE_TARBALL
 fi
+
+# ---------------------------------------------------------------- model choice
+# Without --model: the model installed last with --model (recorded in models/default), else 27b. The 27B stays where it
+# always was (models/model.gguf); any other model lives in models/<id>/, so installing or switching never touches a
+# model that already works, and models/default only changes once the new one is complete.
+# *_REV pins a Hugging Face revision and *_SHA256 is checked after the download (the 27B: "main", unchecked, as before).
+SET_DEFAULT=1; [ -n "$MODEL" ] || { SET_DEFAULT=0; MODEL=$(cat "$PREFIX/models/default" 2>/dev/null || echo 27b); }
+# HEAD: where the multi-token-prediction head for speculative decoding comes from. graft: the MTP layer of a second
+# file is attached to the model (scripts/graft_mtp.py); infile: the model file already has it; none: no head is
+# published for this model, so it runs with plain decoding.
+MODEL_WHY="The model alone is ~6 GB resident and the server needs close to 8 GB at its peak; below 8 GB it will be OOM-killed."
+BASE_REV=main; BASE_SHA256=; MTP_REPO=; MTP_FILE=; MTP_REV=main; MTP_SHA256=; HEAD=graft; MDIR=$PREFIX/models/$MODEL
+case $MODEL in
+  27b)
+    BASE_REPO=prism-ml/Ternary-Bonsai-2-27B-gguf;  BASE_FILE=Ternary-Bonsai-2-27B-PTQ1_0.gguf
+    MTP_REPO=unsloth/Qwen3.8-27B-GGUF;             MTP_FILE=MTP/mtp-Qwen3.8-27B-Q4_0.gguf
+    MDIR=$PREFIX/models
+    MIN_RAM_KB=7600000      # an "8 GB" machine reports ~7.6-8.1 GB; the server's resident set is ~7.0 GB
+    MODEL_PEAK_GB=13        # base 6.0 + MTP sidecar 1.4 + grafted model 6.2 at peak (13.6, rounded down)
+    MODEL_RAM="8 GB" ;;
+  27b-2.5)
+    BASE_REPO=prism-ml/Ternary-Bonsai-2.5-27B-GGUF; BASE_FILE=Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf; HEAD=infile
+    BASE_REV=28a7093cc25bc151cc2b284c5570f12ce343fdcf; BASE_SHA256=e0fc5f3d47b9c926d52677d303b19df356a2376614b3e1cb9973865fc04ca431
+    MIN_RAM_KB=7600000; MODEL_PEAK_GB=7; MODEL_RAM="8 GB" ;;
+  9b)
+    # the multi-token-prediction head comes from PrismML's own PQ2_0-MTP file in the same repository: graft_mtp.py
+    # takes that file's MTP layer exactly as it takes unsloth's sidecar for the 27B
+    BASE_REPO=prism-ml/Ternary-Bonsai-2-9B-gguf;   BASE_FILE=Ternary-Bonsai-2-9B-PTQ1_0.gguf
+    BASE_REV=82265ccc78ddaac4700286a35e9badcc32376dd9; BASE_SHA256=3561df7ac7d26a71ffa991ac2db740b10841c3a350aa2676ccd3ff5d428b4e8b
+    MTP_REPO=$BASE_REPO;                           MTP_FILE=Ternary-Bonsai-2-9B-PQ2_0-MTP-Q8_0.gguf
+    MTP_REV=$BASE_REV;      MTP_SHA256=c79fcdfaf6b7bf47089b50dadcfd11f9ce7d3e96adf3bbefde7912e5ef69e22b
+    MIN_RAM_KB=3500000      # a "4 GB" machine reports ~3.6-3.9 GB; the server holds ~2.5 GB and ran inside a 3 GB limit
+    MODEL_PEAK_GB=7         # base 2.0 + the file that carries the head 2.7 + grafted model 2.3 at peak
+    MODEL_RAM="4 GB"; MODEL_WHY="The server holds about 2.5 GB with this model; it was not tested in less than a 3 GB memory limit." ;;
+  4b)
+    BASE_REPO=prism-ml/Ternary-Bonsai-2-4B-gguf;   BASE_FILE=Ternary-Bonsai-2-4B-PTQ1_0.gguf
+    BASE_REV=50ebba61be85e5be07e8083db468ace0fc1bac43; BASE_SHA256=56711263ec9a9ffeaa74a3a0e58dece8127cf9268404746c721113ca76994d60
+    MTP_REPO=$BASE_REPO;                           MTP_FILE=Ternary-Bonsai-2-4B-PQ2_0-MTP-Q8_0.gguf
+    MTP_REV=$BASE_REV;      MTP_SHA256=0acf517de1dc3d85c403a60df6b8b07a4878ac174f368d4390be98406a4d6c0d
+    MIN_RAM_KB=3500000; MODEL_PEAK_GB=4; MODEL_RAM="4 GB"; MODEL_WHY="The server holds about 1.7 GB with this model; inside a 2 GB memory limit it ran, but slower." ;;
+  2b)
+    BASE_REPO=prism-ml/Ternary-Bonsai-2-2B-gguf;   BASE_FILE=Ternary-Bonsai-2-2B-PTQ1_0.gguf; HEAD=none
+    BASE_REV=a6032a5089ac27e96be3a80c7b42d1ad0bd89887; BASE_SHA256=36061ad406df8a4903a6db005be350c50fabfaf717f9ef0acf4b76adcd9929fa
+    MIN_RAM_KB=1800000      # a "2 GB" machine; the server ran inside a 2 GB memory limit with 1.1 GB in use at its peak
+    MODEL_PEAK_GB=1; MODEL_RAM="2 GB"; MODEL_WHY="The server holds about 0.6 GB with this model; it was not tested in less than a 2 GB memory limit." ;;
+  *) die "unknown model: $MODEL (choose 27b, 27b-2.5, 9b, 4b or 2b)" ;;
+esac
+MIN_DISK_GB=$((MODEL_PEAK_GB + ENGINE_DISK_GB))   # a fresh install's model peak plus the engine (27b: 15, 9b: 9)
 
 # ---------------------------------------------------------------- CPU check
 cpu_path() {
@@ -97,24 +149,34 @@ if [ -r /sys/fs/cgroup/memory.max ]; then           # containers: the cgroup lim
   [ "$lim" != max ] && [ $((lim / 1024)) -lt "$mem_kb" ] && mem_kb=$((lim / 1024))
 fi
 say "RAM: $((mem_kb / 1024)) MiB"
+say "Model: $MODEL"
 if [ "$mem_kb" -lt "$MIN_RAM_KB" ]; then
-  die "this needs a machine with at least 8 GB of RAM (found $((mem_kb / 1024)) MiB).
-       The model alone is ~6 GB resident and the server needs close to 8 GB at its peak; below 8 GB it will be OOM-killed."
+  hint=; small=
+  if [ "$MIN_RAM_KB" -gt 3500000 ] && [ "$mem_kb" -ge 3500000 ]; then small=9b
+  elif [ "$MIN_RAM_KB" -gt 1800000 ] && [ "$mem_kb" -ge 1800000 ]; then small=2b; fi
+  [ -z "$small" ] || hint="
+       A smaller model runs on this machine: ./install.sh --model $small"
+  die "the $MODEL model needs a machine with at least $MODEL_RAM of RAM (found $((mem_kb / 1024)) MiB).
+       $MODEL_WHY$hint"
 fi
 [ "$CHECK_ONLY" = 1 ] && exit 0
 mkdir -p "$PREFIX"/{bin,models}
 free_gb=$(df -Pk "$PREFIX/models/" | awk 'NR==2 {print int($4/1048576)}')
-have_gb=$(du -skL "$PREFIX/models" | awk '{print int($1/1048576)}')   # already-downloaded parts count
-# A model file at models/model.gguf means the download and graft below are skipped (the model phase
+have_gb=0   # already-downloaded parts of this model count; another installed model does not
+for part in "$MDIR"/base.gguf "$MDIR"/base.gguf.part "$MDIR"/mtp-sidecar.gguf "$MDIR"/mtp-sidecar.gguf.part; do
+  [ -e "$part" ] && have_gb=$((have_gb + $(du -skL "$part" | awk '{print int($1/1048576)}')))
+done
+# A model file at model.gguf means the download and graft below are skipped (the model phase
 # tests the same path); this check does not look inside it, so an existing file that is not a model
 # still fails later, as it did before.
-if [ -f "$PREFIX/models/model.gguf" ]; then
+if [ -f "$MDIR/model.gguf" ]; then
   need=$ENGINE_DISK_GB   # no download, no graft left: only the engine
 else
   need=$((MIN_DISK_GB - have_gb))
 fi
 [ "$need" -lt "$ENGINE_DISK_GB" ] && need=$ENGINE_DISK_GB
 [ "$free_gb" -ge "$need" ] || die "need ~${need} GB free disk under $PREFIX (found ${free_gb} GB). Set OPENSET_LLM_HOME to put it elsewhere."
+mkdir -p "$MDIR"   # only now: a run that stops at a check above leaves no empty model folder behind
 
 # ---------------------------------------------------------------- tools
 SUDO=; [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null && sudo -n true 2>/dev/null && SUDO=sudo; }
@@ -134,7 +196,10 @@ if [ "$BUILD" = 1 ]; then
   fi
 fi
 NEED_GIT=$BUILD
-if [ "$MTP" = 1 ] && [ ! -f "$PREFIX/models/model.gguf" ] && [ ! -d "$PREFIX/llama.cpp/gguf-py" ]; then NEED_GIT=1; fi
+# Will this run graft a head onto the model it was asked for? Decided from that model's own folder, so installing a
+# second model next to a finished one still gets git and the Python modules the graft needs.
+GRAFT=0; [ "$MTP" = 1 ] && [ "$HEAD" = graft ] && [ ! -f "$MDIR/model.gguf" ] && GRAFT=1
+if [ "$GRAFT" = 1 ] && [ ! -d "$PREFIX/llama.cpp/gguf-py" ]; then NEED_GIT=1; fi
 if [ "$NEED_GIT" = 1 ]; then command -v git >/dev/null || need_tools+=(git); fi
 if [ "$BUILD" = 1 ]; then
   command -v cmake >/dev/null || need_tools+=(cmake)
@@ -148,7 +213,7 @@ fi
 PY=python3
 # the MTP graft reads GGUF (gguf-py: numpy, pyyaml). It runs as python3 -I below, which sees neither the user's
 # site-packages (pip install --user) nor PYTHONPATH, so look for the modules the same way
-if [ "$MTP" = 1 ] && [ ! -f "$PREFIX/models/model.gguf" ] && ! python3 -I -c 'import numpy, yaml' 2>/dev/null; then
+if [ "$GRAFT" = 1 ] && ! python3 -I -c 'import numpy, yaml' 2>/dev/null; then
   say "Setting up a Python venv with numpy + pyyaml (to attach the multi-token-prediction head)"
   if python3 -m venv "$PREFIX/venv" >/dev/null 2>&1 || { apt_install python3-venv && python3 -m venv "$PREFIX/venv"; }; then
     "$PREFIX/venv/bin/pip" install -q numpy pyyaml && PY=$PREFIX/venv/bin/python
@@ -295,24 +360,25 @@ fi
 [ -x "$PREFIX/bin/llama-server" ] || die "no llama-server in $PREFIX/bin"
 
 # ---------------------------------------------------------------- model
-M=$PREFIX/models
+M=$MDIR
 # A model starts like one: a GGUF file begins with the magic (the format version follows it). curl's exit status
 # and byte count say nothing about the body; a proxy or a mirror that answers with a sign-in or error page looks
 # like a finished download, and the file it wrote would be published as the model.
 gguf_ok() {   # file
   [ "$(head -c 4 "$1" 2>/dev/null)" = GGUF ]
 }
-get() {   # repo file dest
+get() {   # repo file dest [revision [sha256]]
   [ -f "$3" ] && return 0
   say "Downloading $1/$2"
   local auth=(); [ -n "${HF_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $HF_TOKEN")
-  if curl -fL --retry 5 -C - "${auth[@]}" -o "$3.part" "$HF/$1/resolve/main/$2"; then
+  local url=$HF/$1/resolve/${4:-main}/$2
+  if curl -fL --retry 5 -C - "${auth[@]}" -o "$3.part" "$url"; then
     :
   else
     download_status=$?
     if [ "$download_status" = 33 ]; then
       say "The server does not support resuming $2; restarting the download"
-      curl -fL --retry 5 "${auth[@]}" -o "$3.part" "$HF/$1/resolve/main/$2" \
+      curl -fL --retry 5 "${auth[@]}" -o "$3.part" "$url" \
         || die "the download of $2 failed; run ./install.sh again to resume it"
     else
       die "the download of $2 failed; run ./install.sh again to resume it"
@@ -320,16 +386,27 @@ get() {   # repo file dest
   fi
   if ! gguf_ok "$3.part"; then
     rm -f "$3.part"
-    die "$2 is not a GGUF model file: the download from $HF/$1/resolve/main/$2 did not start with a model header.
+    die "$2 is not a GGUF model file: the download from $url did not start with a model header.
        A proxy, a mirror or a captive network can send a web page instead of the file.
        The partial download was removed; run ./install.sh again to fetch it, or try another network."
+  fi
+  if [ -n "${5:-}" ]; then
+    local got; got=$(sha256sum "$3.part" | cut -d' ' -f1)
+    if [ "$got" != "$5" ]; then
+      rm -f "$3.part"
+      die "$2 does not match its published checksum (expected $5, got $got).
+       The download was removed; run ./install.sh again to fetch it."
+    fi
   fi
   mv "$3.part" "$3"
 }
 if [ ! -f "$M/model.gguf" ]; then
-  get "$BASE_REPO" "$BASE_FILE" "$M/base.gguf"
-  if [ "$MTP" = 1 ]; then
-    get "$MTP_REPO" "$MTP_FILE" "$M/mtp-sidecar.gguf"
+  get "$BASE_REPO" "$BASE_FILE" "$M/base.gguf" "$BASE_REV" "$BASE_SHA256"
+  if [ "$MTP" = 1 ] && [ "$HEAD" = infile ]; then
+    mv "$M/base.gguf" "$M/model.gguf"
+    rm -f "$M/no-mtp"
+  elif [ "$MTP" = 1 ] && [ "$HEAD" = graft ]; then
+    get "$MTP_REPO" "$MTP_FILE" "$M/mtp-sidecar.gguf" "$MTP_REV" "$MTP_SHA256"
     if [ ! -d "$SRC/gguf-py" ]; then   # --bin-url: fetch just the pinned fork's gguf-py (it knows the PTQ1_0 type)
       git init -q "$PREFIX/gguf-src" && git -C "$PREFIX/gguf-src" fetch -q --depth 1 "$FORK_URL" "$FORK_SHA" \
         && git -C "$PREFIX/gguf-src" checkout -q FETCH_HEAD || die "could not fetch gguf-py (needs git)"
@@ -346,6 +423,8 @@ if [ ! -f "$M/model.gguf" ]; then
   fi
 fi
 
-say "Done. $(du -sh "$M/model.gguf" | cut -f1) model in $M"
+# Last, once the model is complete: record it as the one ./serve starts. A run that stopped earlier changed nothing here.
+if [ "$SET_DEFAULT" = 1 ]; then echo "$MODEL" > "$PREFIX/models/default.part" && mv "$PREFIX/models/default.part" "$PREFIX/models/default"; fi
+say "Done. $(du -sh "$M/model.gguf" | cut -f1) model ($MODEL) in $M"
 echo "Start it:           $HERE/serve"
 echo "Then chat:          open http://127.0.0.1:8080 in a browser   (API for code: http://127.0.0.1:8080/v1)"

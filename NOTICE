@@ -17,7 +17,20 @@ Ternary-Bonsai-2-27B (PrismML), GGUF weights
   https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf
   Apache License 2.0. Downloaded from Hugging Face by install.sh; not redistributed here.
 
-Qwen3.8-27B (Qwen team), the base model Bonsai-2-27B is derived from
+Ternary-Bonsai-2.5-27B (PrismML), GGUF weights with a multi-token-prediction head (./install.sh --model 27b-2.5)
+  https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF
+  Apache License 2.0. Downloaded from Hugging Face by install.sh; not redistributed here.
+
+Ternary-Bonsai-2-9B, Ternary-Bonsai-2-4B and Ternary-Bonsai-2-2B (PrismML), GGUF weights
+(./install.sh --model 9b, 4b, 2b). For the 9B and 4B models the multi-token-prediction layer is taken from PrismML's
+PQ2_0-MTP file in the same repository and grafted on locally (scripts/graft_mtp.py)
+  https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf
+  https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf
+  https://huggingface.co/prism-ml/Ternary-Bonsai-2-2B-gguf
+  Apache License 2.0. Downloaded from Hugging Face by install.sh; not redistributed here.
+  Derived from Qwen3.5-9B, Qwen3.5-4B and Qwen3.5-2B (Qwen team), Apache License 2.0.
+
+Qwen3.8-27B (Qwen team), the base model the 27B Bonsai models are derived from
   https://huggingface.co/Qwen
   Apache License 2.0.
 

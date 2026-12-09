@@ -7,19 +7,22 @@
 #   ./bench/quick.sh --spec       # also measure ./serve --spec (speculation where ./serve turns it off by itself,
 #                                 #   for example on a CPU without AVX-512)
 #   ./bench/quick.sh --prompts 12 --tokens 256 --port 8191 --threads N
+#   ./bench/quick.sh --model 9b   # measure another installed model (default: the one ./serve starts)
+#   ./bench/quick.sh --ctx 16384  # with another context size (default: ./serve's own, 4096)
 #
 # It starts its own server on a spare port, so stop a running ./serve first on an 8 GB machine (two do not fit).
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-PORT=8191; NP=6; NTOK=128; PLAIN=0; SPECARM=0; THREADS=
+PORT=8191; NP=6; NTOK=128; PLAIN=0; SPECARM=0; THREADS=; MODEL=; CTX=
 while [ $# -gt 0 ]; do case $1 in
-  --prompts|--tokens|--port|--threads)
+  --prompts|--tokens|--port|--threads|--ctx)
     # checked here: a missing value tripped `set -u`, and 0 or a word failed later inside Python with a traceback
     case ${2:-} in ''|*[!0-9]*) echo "$1 takes a positive number (got: ${2:-nothing})" >&2; exit 2 ;; esac
     [ -n "${2//0/}" ] || { echo "$1 takes a positive number (got: $2)" >&2; exit 2; } ;;&
   --plain) PLAIN=1 ;; --spec) SPECARM=1 ;; --prompts) NP=$2; shift ;; --tokens) NTOK=$2; shift ;; --port) PORT=$2; shift ;;
-  --threads) THREADS=$2; shift ;;
-  -h|--help) sed -n 2,11p "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  --threads) THREADS=$2; shift ;; --ctx) CTX=$2; shift ;;
+  --model) [ -n "${2:-}" ] || { echo "--model takes a model id (27b, 27b-2.5, 9b, 4b or 2b)" >&2; exit 2; }; MODEL=$2; shift ;;
+  -h|--help) sed -n 2,13p "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "unknown option: $1" >&2; exit 2 ;; esac; shift; done
 command -v python3 >/dev/null || { echo "python3 is needed" >&2; exit 1; }
 PREFIX=${OPENSET_LLM_HOME:-$HOME/.openset-llm}
@@ -39,7 +42,7 @@ trap 'exit 143' TERM
 
 arm() {   # arm <label> <serve args...>: one server, NP prompts, one result line on stdout
   local label=$1; shift
-  bash "$HERE/serve" --port "$PORT" --no-webui ${THREADS:+--threads "$THREADS"} "$@" >"$LOG" 2>&1 &
+  bash "$HERE/serve" --port "$PORT" --no-webui ${THREADS:+--threads "$THREADS"} ${MODEL:+--model "$MODEL"} ${CTX:+--ctx "$CTX"} "$@" >"$LOG" 2>&1 &
   PID=$!
   local ready=0
   for _ in $(seq 1 300); do
@@ -80,12 +83,13 @@ commit=$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo "no git check
 echo "measuring: $NP prompts x $NTOK tokens per row (a few minutes)..." >&2
 # Keep arms in this shell: command substitution disables errexit and hides PID
 # from the EXIT trap, so a failed request could otherwise print a success report.
-arm "./serve" > "$ROWS"
+SERVE="./serve${MODEL:+ --model $MODEL}${CTX:+ --ctx $CTX}"
+arm "$SERVE" > "$ROWS"
 if [ "$PLAIN" = 1 ]; then
-  arm "./serve --no-spec" --no-spec >> "$ROWS"
+  arm "$SERVE --no-spec" --no-spec >> "$ROWS"
 fi
 if [ "$SPECARM" = 1 ]; then
-  arm "./serve --spec" --spec >> "$ROWS"
+  arm "$SERVE --spec" --spec >> "$ROWS"
 fi
 rows=$(cat "$ROWS")
 cat <<OUT

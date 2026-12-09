@@ -8,7 +8,7 @@
 #   ./serve --no-webui            # API only: do not serve the chat page at /
 #   ./serve --no-spec             # plain decoding (no speculation)
 #   ./serve --spec                # keep speculation on where serve would turn it off: for lack of memory
-#                                 #   (< 12 GB RAM: --ctx > 4096; > 8192 with --kv8; > 12288 with --kv6; > 16384 with --kv5)
+#                                 #   (27B models on < 12 GB RAM, smaller ones on < 7 GB: --ctx > 4096; > 8192 with --kv8; > 12288 with --kv6; > 16384 with --kv5)
 #                                 #   or on a CPU without AVX-512 VNNI (AVX2 / AVX-VNNI: speculation speeds up code and JSON there and slows down prose)
 #   ./serve --think               # let the model think before answering (much longer replies)
 #   ./serve --no-resume           # turn off agent-loop resume (default on; saved prefix states live in $OPENSET_LLM_HOME/state)
@@ -18,21 +18,24 @@
 #   ./serve --kv8                 # EXPERIMENTAL: int8 attention cache: 43 % less cache memory, helps on long prompts; not exact
 #   ./serve --fl128               # EXPERIMENTAL: a faster variant that is not bit-identical
 #   ./serve --spec-adapt          # EXPERIMENTAL: adaptive draft depth (--spec-depth N; default 3, 5 on >= 12 GB RAM)
+#   ./serve --model 9b            # which installed model: 27b, 27b-2.5, 9b, 4b, 2b (also OPENSET_LLM_MODEL). Default: the one
+#                                 #   ./install.sh --model prepared last, else 27b
 #   ./serve -- <extra llama-server flags>
 #
 # Defaults are the fastest settings.
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PREFIX=${OPENSET_LLM_HOME:-$HOME/.openset-llm}
-HOST=127.0.0.1; PORT=8080; CTX=; THREADS=$(nproc); SPEC=1; SPEC_FORCE=0; X1=1; MULTI=0; THINK=off; EXTRA=(); ADAPT=0; DEPTH=; FL128=0; KV8=0; KVQ=0; RESUME=1; WEBUI=1
+HOST=127.0.0.1; PORT=8080; CTX=; THREADS=$(nproc); SPEC=1; SPEC_FORCE=0; X1=1; MULTI=0; THINK=off; EXTRA=(); ADAPT=0; DEPTH=; FL128=0; KV8=0; KVQ=0; RESUME=1; WEBUI=1; MODEL_ID=${OPENSET_LLM_MODEL:-}
 while [ $# -gt 0 ]; do
   case $1 in
-    --host|--port|--ctx|--threads|--multi|--spec-depth) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; } ;;&
+    --host|--port|--ctx|--threads|--multi|--spec-depth|--model) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; } ;;&
     --host) HOST=$2; shift ;;
     --port) PORT=$2; shift ;;
     --ctx) CTX=$2; shift ;;
     --threads) THREADS=$2; shift ;;
     --multi) MULTI=$2; shift ;;
+    --model) MODEL_ID=$2; shift ;;
     --no-spec) SPEC=0 ;;
     --spec) SPEC_FORCE=1 ;;
     --no-x1) X1=0 ;;
@@ -45,14 +48,34 @@ while [ $# -gt 0 ]; do
     --no-resume) RESUME=0 ;;
     --no-webui) WEBUI=0 ;;
     --) shift; EXTRA=("$@"); break ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (pass llama-server flags after --)" >&2; exit 2 ;;
   esac
   shift
 done
-BIN=$PREFIX/bin; MODEL=$PREFIX/models/model.gguf
-[ -x "$BIN/llama-server" ] && [ -f "$MODEL" ] || { echo "not installed: run ./install.sh first" >&2; exit 1; }
-[ -f "$PREFIX/models/no-mtp" ] && SPEC=0
+[ -n "$MODEL_ID" ] || MODEL_ID=$(cat "$PREFIX/models/default" 2>/dev/null || echo 27b)
+# BIG_KB: the RAM from which the small-machine limits below (context with speculation, the faster speculation mode,
+# the compact-cache context caps) no longer apply. The 27B models: 12 GB. The smaller ones: 7 GB, so an 8 GB machine
+# keeps their speculation on at any --ctx up to 32768 (measured 2026-12-09 on 8 vCPU / 8 GB boxes: docs/models.md).
+case $MODEL_ID in
+  27b) MDIR=$PREFIX/models; BIG_KB=12000000 ;;
+  27b-2.5) MDIR=$PREFIX/models/$MODEL_ID; BIG_KB=12000000 ;;
+  9b|4b|2b) MDIR=$PREFIX/models/$MODEL_ID; BIG_KB=7000000 ;;
+  *) echo "unknown model: $MODEL_ID (choose 27b, 27b-2.5, 9b, 4b or 2b)" >&2; exit 2 ;;
+esac
+BIG_GB=$((BIG_KB / 1000000))
+BIN=$PREFIX/bin; MODEL=$MDIR/model.gguf
+[ -x "$BIN/llama-server" ] && [ -f "$MODEL" ] || {
+  if [ "$MODEL_ID" = 27b ]; then echo "not installed: run ./install.sh first" >&2
+  else echo "the $MODEL_ID model is not installed: run ./install.sh --model $MODEL_ID first" >&2; fi
+  exit 1; }
+[ -f "$MDIR/no-mtp" ] && SPEC=0
+# RAM for the guard rails below: MemTotal, or the container's memory limit when that is lower (Docker and other container hosts
+# report the host's MemTotal; install.sh already checks the cgroup the same way)
+MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+if [ -r /sys/fs/cgroup/memory.max ] && [ "$(cat /sys/fs/cgroup/memory.max)" != max ]; then
+  lim_kb=$(( $(cat /sys/fs/cgroup/memory.max) / 1024 )); [ "$lim_kb" -lt "$MEM_KB" ] && MEM_KB=$lim_kb
+fi
 case $MULTI in ''|*[!0-9]*) echo "--multi takes a number of streams (2-8)" >&2; exit 2 ;; esac
 for v in "$PORT" "$THREADS" ${CTX:+"$CTX"} ${DEPTH:+"$DEPTH"}; do
   case $v in ''|*[!0-9]*) echo "--port, --ctx, --threads and --spec-depth take a number (got: $v)" >&2; exit 2 ;; esac
@@ -97,7 +120,7 @@ if [ "$MULTI" -ge 2 ]; then
   fi
 else
   NP=1; CTX=${CTX:-4096}; CTX_TOTAL=$CTX
-  if [ "$CTX" -gt 8192 ] && [ "$KV8" = 0 ] && [ "$KVQ" = 0 ]; then
+  if [ "$CTX" -gt 8192 ] && [ "$KV8" = 0 ] && [ "$KVQ" = 0 ] && { [ "$BIG_KB" -ge 12000000 ] || [ "$MEM_KB" -lt "$BIG_KB" ]; }; then
     echo "warning: --ctx $CTX > 8192. On an 8 GB machine the KV cache and recurrent-state checkpoints can push the" >&2
     echo "         server past RAM; 8192 is the measured-safe limit there (--kv8, --kv6 or --kv5 go further)." >&2
   fi
@@ -110,12 +133,6 @@ ALIAS=openset-llm   # the model id the API reports (instead of the model file's 
 for a in "${EXTRA[@]}"; do case $a in -a|--alias) ALIAS= ;; esac; done
 [ -n "$ALIAS" ] && args+=(--alias "$ALIAS")
 SPECNAME=off
-# RAM for the guard rails below: MemTotal, or the container's memory limit when that is lower (Docker and other container hosts
-# report the host's MemTotal; install.sh already checks the cgroup the same way)
-MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
-if [ -r /sys/fs/cgroup/memory.max ] && [ "$(cat /sys/fs/cgroup/memory.max)" != max ]; then
-  lim_kb=$(( $(cat /sys/fs/cgroup/memory.max) / 1024 )); [ "$lim_kb" -lt "$MEM_KB" ] && MEM_KB=$lim_kb
-fi
 if [ "$RESUME" = 1 ]; then
   # 0007: one checkpoint in RAM (as before), placed where the next request will resume; prefix states on disk (~0.3 GB each)
   export LLAMA_RESUME=${LLAMA_RESUME:-1} LLAMA_RESUME_DIR=${LLAMA_RESUME_DIR-$PREFIX/state}
@@ -154,8 +171,8 @@ if [ "$KVQ" != 0 ]; then
   # measured on 8 vCPU / 8 GB (2026-11-21): kv6 runs to 32k and kv5 to 64k with ~0.1-0.7 GB to spare; past that the
   # server is OOM-killed at load or stalls
   KVQ_CTX_MAX=32768; [ "$KVQ" = 5 ] && KVQ_CTX_MAX=65536
-  if [ "$MEM_KB" -lt 12000000 ] && [ "$CTX_TOTAL" -gt "$KVQ_CTX_MAX" ]; then
-    echo "--ctx $CTX_TOTAL with --kv$KVQ does not fit in < 12 GB of RAM: the measured limit is $KVQ_CTX_MAX" >&2; exit 2
+  if [ "$MEM_KB" -lt "$BIG_KB" ] && [ "$CTX_TOTAL" -gt "$KVQ_CTX_MAX" ]; then
+    echo "--ctx $CTX_TOTAL with --kv$KVQ does not fit in < $BIG_GB GB of RAM: the measured limit is $KVQ_CTX_MAX" >&2; exit 2
   fi
 fi
 [ "$KV8" = 1 ] && args+=(-ctk q8_K -ctv q8_K)   # needs patch 0008 (attn-fast.inc); f16 KV is the exact default
@@ -164,12 +181,12 @@ fi
 SPEC_CTX_MAX=4096; [ "$KV8" = 1 ] && SPEC_CTX_MAX=8192; [ "$KVQ" = 6 ] && SPEC_CTX_MAX=12288; [ "$KVQ" = 5 ] && SPEC_CTX_MAX=16384
 if [ "$SPEC" = 1 ] && [ "$MULTI" -lt 2 ] && [ "$SPEC_FORCE" = 0 ] && \
    [ "$CTX" -gt "$SPEC_CTX_MAX" ] && \
-   [ "$MEM_KB" -lt 12000000 ]; then
+   [ "$MEM_KB" -lt "$BIG_KB" ]; then
   # with patch 0008 the verify batch is fast at any depth (16 GB: MTP 1.6-1.7x plain at 4k-32k), but on 8 GB the draft
   # state + f16 KV leave < 0.1 GB free above 4k and page reclaim makes MTP slower than plain decode (8k: 6.5 vs 7.5 tok/s);
   # with --kv8 the int8 KV leaves room and MTP wins again at 8k (10.9 tok/s); at 16k MTP does not fit 8 GB either way.
   # (measured 2026-11-10 on an 8 vCPU / 8 GB Ice Lake box)
-  echo "note: --ctx $CTX on < 12 GB RAM: speculation off (it is slower than plain decode here or does not fit: memory);" >&2
+  echo "note: --ctx $CTX on < $BIG_GB GB RAM: speculation off (it is slower than plain decode here or does not fit: memory);" >&2
   if [ "$KV8" = 0 ] && [ "$KVQ" = 0 ]; then
     echo "      a compact attention cache keeps it on further: --kv8 to 8192, --kv6 to 12288, --kv5 to 16384; --spec forces it" >&2
   else
@@ -182,15 +199,15 @@ if [ "$SPEC" = 1 ]; then
   if [ "$ADAPT" = 1 ]; then
     # each draft position keeps one recurrent-state snapshot plane (~0.14 GB per depth step at 48 GDN layers), so the
     # depth range is 0..3 on < 12 GB RAM unless --spec-depth says otherwise; the server's "no draft this step" path is depth 0
-    [ -z "$DEPTH" ] && { [ "$mem_kb" -ge 12000000 ] && DEPTH=5 || DEPTH=3; }
+    [ -z "$DEPTH" ] && { [ "$mem_kb" -ge "$BIG_KB" ] && DEPTH=5 || DEPTH=3; }
     export LLAMA_SPEC_ADAPT=${LLAMA_SPEC_ADAPT:-1}
     args+=(--spec-type draft-mtp --spec-draft-n-max "$DEPTH"); SPECNAME="adaptive"
   else
     args+=(--spec-type draft-mtp --spec-draft-n-max "${DEPTH:-3}"); SPECNAME="on (lower-memory mode)"
   fi
-  if [ "$X1" = 1 ] && [ "$CTX" -gt 4096 ] && [ "$mem_kb" -lt 12000000 ]; then
+  if [ "$X1" = 1 ] && [ "$CTX" -gt 4096 ] && [ "$mem_kb" -lt "$BIG_KB" ]; then
     # X1 holds ~0.2 GB more (draft panels + 65k head); at 4k context an 8 GB box keeps ~0.13 GB free, at 8k it would not
-    echo "note: --ctx $CTX on < 12 GB RAM: using the lower-memory speculation mode (same outputs, a little slower)" >&2
+    echo "note: --ctx $CTX on < $BIG_GB GB RAM: using the lower-memory speculation mode (same outputs, a little slower)" >&2
     X1=0
   fi
   if [ "$X1" = 1 ]; then
@@ -215,5 +232,5 @@ case $HOST in 0.0.0.0) SHOW=127.0.0.1 ;; ::) SHOW=::1 ;; esac
 case $SHOW in *:*) SHOW=[$SHOW] ;; esac
 BIND=$HOST; case $BIND in *:*) BIND=[$BIND] ;; esac
 [ "$WEBUI" = 1 ] && echo "chat: open http://$SHOW:$PORT in a browser (the page answers once the model has loaded)" >&2
-echo "serving on http://$BIND:$PORT/v1 (speculation: $SPECNAME, streams: $NP, ctx: $CTX_TOTAL, thinking: $THINK, resume: $([ "$RESUME" = 0 ] && echo off || { [ "$RESUME_MODE" = prefix ] && echo "on (shared prefix)" || echo on; }))" >&2
+echo "serving on http://$BIND:$PORT/v1 (model: $MODEL_ID, speculation: $SPECNAME, streams: $NP, ctx: $CTX_TOTAL, thinking: $THINK, resume: $([ "$RESUME" = 0 ] && echo off || { [ "$RESUME_MODE" = prefix ] && echo "on (shared prefix)" || echo on; }))" >&2
 exec "$BIN/llama-server" "${args[@]}" "${EXTRA[@]}"
