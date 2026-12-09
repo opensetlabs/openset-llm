@@ -575,10 +575,9 @@ static void attnf_visible(const ggml_fp16_t * mr, int64_t nkv, int64_t * lo, int
 
 // returns true when the op was computed here
 static bool attnf_forward(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
-    if (!ATTNF_SIMD) return false;
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3], * sinks = dst->src[4];
     const bool i8 = attnf_is_i8(k->type);
-    if (!i8 && attnf_mode() == 0) return false;
+    if (!i8 && (attnf_mode() == 0 || !ATTNF_SIMD)) return false;
     float scale = 1.0f, max_bias = 0.0f, softcap = 0.0f;
     memcpy(&scale,    (const float *) dst->op_params + 0, sizeof(float));
     memcpy(&max_bias, (const float *) dst->op_params + 1, sizeof(float));

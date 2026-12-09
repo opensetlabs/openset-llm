@@ -24,8 +24,7 @@ Linux:
   which are `aligned_alloc` / `free` on Linux and `_aligned_malloc` /
   `_aligned_free` on Windows.
 - `kernels/attn-fast.inc` — the attention kernel. Same aligned allocation/free
-  pair. Fast attention is disabled on builds without AVX-512 so the scalar
-  fallback is not reached through this kernel.
+  pair.
 - `tests/kernel_avx2.c` — uses the same allocation/free pair and one set of
   F16C conversion helpers across compilers.
 

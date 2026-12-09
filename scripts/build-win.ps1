@@ -38,10 +38,15 @@ Write-Host "==> 2/3 apply patches"
 $patchDir = Join-Path $OpensetDir "patches"
 Push-Location $ForkDir
 try {
-    foreach ($p in (Get-ChildItem "$patchDir\0*.patch" | Sort-Object Name)) {
-        Write-Host "  applying $(Split-Path $p.Name -Leaf)"
-        git apply $p.FullName
-        if ($LASTEXITCODE -ne 0) { throw "git apply failed for $($p.Name)" }
+    $alreadyPatched = Select-String -Path (Join-Path $ForkDir "ggml\src\ggml-cpu\ggml-cpu.c") -Pattern 'ptq1f_mul_mat\(params, dst\)' -Quiet
+    if ($alreadyPatched) {
+        Write-Host "  patches already applied, skipping"
+    } else {
+        foreach ($p in (Get-ChildItem "$patchDir\0*.patch" | Sort-Object Name)) {
+            Write-Host "  applying $(Split-Path $p.Name -Leaf)"
+            git apply $p.FullName
+            if ($LASTEXITCODE -ne 0) { throw "git apply failed for $($p.Name)" }
+        }
     }
 } finally { Pop-Location }
 

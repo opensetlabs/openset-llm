@@ -42,6 +42,7 @@
 // <pthread.h> cannot be included here. The kernels only need a mutex; SRWLOCK is
 // zero-initializable and usable without a separate init call.
 #include <windows.h>
+#include <malloc.h>
 typedef SRWLOCK pthread_mutex_t;
 #define PTHREAD_MUTEX_INITIALIZER SRWLOCK_INIT
 static inline void pthread_mutex_lock(pthread_mutex_t * m) { AcquireSRWLockExclusive(m); }
