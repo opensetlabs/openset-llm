@@ -30,8 +30,8 @@ Added
 
 Changed
 
-- `install.sh`, `serve` and `start` run under the bash 3.2 that macOS ships (no `;;&`; empty arrays are safe under
-  `set -u`).
+- `install.sh`, `serve`, `start` and `bench/quick.sh` run under the bash 3.2 that macOS ships (no `;;&`; empty arrays
+  are safe under `set -u`).
 - `bench/quick.sh` reports the chip, cores and memory on a Mac.
 - `kernels/ptq1-avx2.inc`: the scheduler (`ptq1a_mul_mat`) moved out of the AVX2 block so the NEON kernel shares it;
   the x86 kernels are unchanged.
@@ -44,8 +44,31 @@ Fixed
 
 - `bench/quick.sh` read the server mode from the last `(` of the "serving on" line, so `resume: on (shared prefix)`
   came out as `shared prefix)`.
-- `scripts/smoke-test.sh` timed the completion with `date +%s%3N`, which macOS's `date` does not support; it now uses
-  Python's clock.
+
+## 0.3.7 (2026-12-09)
+
+Thirteen fixes from contributors. Speed, the engine and the model file are unchanged.
+
+Fixed
+
+- `openset-llm update`: an update that fails while it is being put in place now keeps the previous install, and an
+  install directory with an apostrophe in its path works (#169, fixes #164).
+- Installer: a run whose engine is already built no longer asks for a compiler (#193, fixes #192).
+- `serve`: `--kv5` and `--kv6` are accepted only on CPUs with AVX-512 VNNI. Before, the engine aborted there at the
+  first request (#179, fixes #178).
+- `serve`: a `--port` above 65535 is refused. Before, it was accepted and the server listened on another port (#183).
+- `serve`: the URLs printed for an IPv6 `--host` are in the bracketed form a browser and `curl` accept (#182).
+- `start`: `--help` anywhere before `--` prints the help and never starts an install (#181).
+- Smoke test: the completion is timed only where `date` supports `%N` (#180).
+- `bench/quick.sh`: stops with a message when its server never becomes ready (#184), and checks its numeric options
+  before starting anything (#186).
+- Benchmark harness: identity fractions count only rows present in both builds (#194, fixes #188); long-context recall
+  is counted out of the keys asked for (#191); only the first repetition's replies are graded (#189); a `--shard`
+  outside `0 <= k < n` is refused (#190). The published scores are unchanged.
+
+Thank you to @Afloat16 for the update fix, to @SuperMarioYL for the installer and `--kv5` / `--kv6` fixes, to
+@Iyanuoluwa007 for the `serve`, `start`, smoke-test and benchmark fixes, and to @wangkangmao for the identity-fraction
+fix.
 
 ## 0.3.6 (2026-12-02)
 
