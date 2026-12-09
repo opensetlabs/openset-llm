@@ -2,7 +2,7 @@
 
 All notable changes to openset-llm. Dates are YYYY-MM-DD.
 
-## 0.3.8 (unreleased)
+## 0.3.8 (2026-12-09)
 
 More models: four more of PrismML's ternary Bonsai models install with one flag, next to the default 27B. The
 engine is unchanged, and the default model's replies and speed are unchanged.
