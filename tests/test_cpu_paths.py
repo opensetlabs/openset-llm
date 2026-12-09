@@ -112,6 +112,24 @@ class CpuPaths(unittest.TestCase):
             self.assertIn('--kv8', result.stderr)
         self.assertEqual(self.serve('alderlake', '--kv8').returncode, 0)
 
+    def test_compact_attention_caches_need_avx512_vnni(self):
+        # the 6- / 5-bit rows are read by this repo's AVX-512 attention kernel, which is built with AVX-512 VNNI;
+        # without VNNI the engine aborts, so the launcher refuses the flag before the model is loaded
+        for flag in ('--kv6', '--kv5'):
+            result = self.serve('skylakex', flag)
+            self.assertEqual(result.returncode, 2, flag)
+            self.assertIn('needs a CPU with AVX-512 VNNI', result.stderr, flag)
+            self.assertIn('--kv8', result.stderr, flag)
+            for cpu in ('cascadelake', 'icelake'):
+                result = self.serve(cpu, flag)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                argv = json.loads(result.stdout.strip().splitlines()[-1])
+                kv = flag[2:]
+                self.assertEqual(argv[argv.index('-ctk') + 1], kv, cpu)
+                self.assertEqual(argv[argv.index('-ctv') + 1], kv, cpu)
+        # the advice the message gives still works on the CPU that got refused
+        self.assertEqual(self.serve('skylakex', '--kv8').returncode, 0)
+
 
 if __name__ == '__main__':
     unittest.main()

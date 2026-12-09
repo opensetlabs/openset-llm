@@ -251,7 +251,7 @@ def main():
         msg = f"{tag:40s} {status:12s}"
         if row.get("decode_tok_s"):
             msg += (f" pp {row['prefill_tok_s']:.1f} tok/s ({row['prompt_n']} tok, {row['prompt_ms']/1000:.0f} s)"
-                    f" tg {row['decode_tok_s']:.2f} recall {sum(row['recall'])}/5"
+                    f" tg {row['decode_tok_s']:.2f} recall {sum(row['recall'])}/{len(row['recall'])}"
                     f" anon {row['snap_after']['proc'].get('RssAnon', 0)//1024} MiB peak {row.get('peak_anon_kB', 0)//1024}"
                     f" minavail {row.get('min_avail_kB', 0)//1024} cg {row.get('peak_cgroup_kB', 0)//1024}")
         elif row.get("snap_idle"):

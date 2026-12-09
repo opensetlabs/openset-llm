@@ -166,12 +166,14 @@ def newprev():
             def acc(a):
                 dn = sum(v[a].get("draft_n") or 0 for v in by.values() if a in v)
                 return sum(v[a].get("draft_accepted") or 0 for v in by.values() if a in v) / dn if dn else float("nan")
-            same = sum(v["ours"]["sha256"] == v["prev"]["sha256"] for v in by.values() if "ours" in v and "prev" in v)
-            same_ns = sum(v["ours_ns"]["sha256"] == v["prev_ns"]["sha256"] for v in by.values() if "ours_ns" in v and "prev_ns" in v)
+            pairs = [v for v in by.values() if "ours" in v and "prev" in v]
+            pairs_ns = [v for v in by.values() if "ours_ns" in v and "prev_ns" in v]
+            same = sum(v["ours"]["sha256"] == v["prev"]["sha256"] for v in pairs)
+            same_ns = sum(v["ours_ns"]["sha256"] == v["prev_ns"]["sha256"] for v in pairs_ns)
             print(f"| {cls} | {b} | {len(arm('ours'))} | {fmt(med(arm('ours')))} | {fmt(med(arm('prev')))} | "
                   f"{flag('short-context user tok/s (default)', f'{cls} {b}', rat('ours','prev'))} | {fmt(med(arm('ours_ns')))} | "
                   f"{fmt(med(arm('prev_ns')))} | {flag('short-context tok/s (--no-spec)', f'{cls} {b}', rat('ours_ns','prev_ns'))} | "
-                  f"{acc('ours'):.3f} / {acc('prev'):.3f} | {same}/{len(arm('prev'))} / {same_ns}/{len(arm('prev_ns'))} |")
+                  f"{acc('ours'):.3f} / {acc('prev'):.3f} | {same}/{len(pairs)} / {same_ns}/{len(pairs_ns)} |")
             if b in ("pooled",) or len(boxes) == 1:
                 OUT.setdefault("newprev_short", {})[cls] = {"def": (med(rat("ours", "prev")), ci(rat("ours", "prev"))),
                                                            "ns": (med(rat("ours_ns", "prev_ns")), ci(rat("ours_ns", "prev_ns")))}
@@ -280,7 +282,7 @@ def ctx():
               f"{fmt(med([r['prefill_tok_s'] for r in ok]), nd=1)} | {f'{da/dn:.2f}' if dn else '–'} | "
               f"{max([r.get('peak_anon_kB', 0) for r in ok] or [0]) // 1024} | "
               f"{min([r.get('min_avail_kB', 1 << 40) for r in ok] or [0]) // 1024 if ok else '–'} | "
-              f"{','.join(sorted({r['status'] for r in x}))} | {rec}/{5 * len(ok)} |")
+              f"{','.join(sorted({r['status'] for r in x}))} | {rec}/{sum(len(r.get('recall', [])) for r in ok)} |")
         OUT.setdefault("ctx", {})[(cls, c, a)] = {"n": len(ok), "dec": med([r["decode_tok_s"] for r in ok]),
                                                  "pre": med([r["prefill_tok_s"] for r in ok]), "acc": da / dn if dn else None}
     print("\nPaired ratios (per box and round), median [min, max]:\n")

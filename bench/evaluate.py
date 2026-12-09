@@ -160,7 +160,10 @@ def main():
     root = os.path.join(sys.argv[2], "outputs")
     for arm in sorted(os.listdir(root)):
         for fn in sorted(os.listdir(os.path.join(root, arm))):
-            pid = fn.rsplit(".r", 1)[0]
+            # Rows carry no rep: grading another rep's reply as well would give two rows for one prompt and arm.
+            if not fn.endswith(".r0.txt"):
+                continue
+            pid = fn[:-len(".r0.txt")]
             text = open(os.path.join(root, arm, fn)).read()
             ok, err = run(program(probs[pid], text, True))
             ok_raw, err_raw = run(program(probs[pid], text, False))

@@ -12,7 +12,14 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PORT=8191; NP=6; NTOK=128; PLAIN=0; SPECARM=0; THREADS=
-while [ $# -gt 0 ]; do case $1 in
+while [ $# -gt 0 ]; do
+  # (a separate case, not ;;& fall-through: macOS ships bash 3.2)
+  case $1 in --prompts|--tokens|--port|--threads)
+    # checked here: a missing value tripped `set -u`, and 0 or a word failed later inside Python with a traceback
+    case ${2:-} in ''|*[!0-9]*) echo "$1 takes a positive number (got: ${2:-nothing})" >&2; exit 2 ;; esac
+    [ -n "${2//0/}" ] || { echo "$1 takes a positive number (got: $2)" >&2; exit 2; } ;;
+  esac
+  case $1 in
   --plain) PLAIN=1 ;; --spec) SPECARM=1 ;; --prompts) NP=$2; shift ;; --tokens) NTOK=$2; shift ;; --port) PORT=$2; shift ;;
   --threads) THREADS=$2; shift ;;
   -h|--help) sed -n 2,11p "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -37,11 +44,15 @@ arm() {   # arm <label> <serve args...>: one server, NP prompts, one result line
   local label=$1; shift
   bash "$HERE/serve" --port "$PORT" --no-webui ${THREADS:+--threads "$THREADS"} "$@" >"$LOG" 2>&1 &
   PID=$!
+  local ready=0
   for _ in $(seq 1 300); do
-    curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break
+    curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && { ready=1; break; }
     kill -0 "$PID" 2>/dev/null || { echo "the server stopped while loading:" >&2; tail -5 "$LOG" >&2; exit 1; }
     sleep 1
   done
+  if [ "$ready" = 0 ]; then
+    echo "the server did not answer on port $PORT within 300 s:" >&2; tail -5 "$LOG" >&2; exit 1
+  fi
   LABEL=$label MODE=$(grep -m1 '^serving on' "$LOG" | sed 's/^serving on [^ ]* (\(.*\))$/\1/') \
   python3 - "$HERE/bench/prompts24.jsonl" "$PORT" "$NP" "$NTOK" <<'PY'
 import json, os, statistics as st, sys, urllib.request

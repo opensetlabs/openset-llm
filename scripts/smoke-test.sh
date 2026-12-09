@@ -19,8 +19,14 @@ echo "==> 2/3 Checking $BASE_URL/v1/models"
 curl -fsS "$BASE_URL/v1/models" | grep -q '"data"'
 echo "    OK"
 
+# Milliseconds since the epoch, or 0 where `date` has no %N (macOS and BusyBox print it literally, e.g. 17330000003N).
+now_ms() {
+  local t
+  t=$(date +%s%3N 2>/dev/null) || t=
+  case $t in ''|*[!0-9]*) echo 0 ;; *) echo "$t" ;; esac
+}
+
 echo "==> 3/3 Running short completion on $BASE_URL/v1/chat/completions"
-now_ms() { python3 -c 'import time; print(int(time.time() * 1000))' 2>/dev/null || echo 0; }   # macOS date has no %N
 START_MS=$(now_ms)
 RESP=$(curl -fsS "$BASE_URL/v1/chat/completions" \
   -H "Content-Type: application/json" \

@@ -151,6 +151,13 @@ def main() -> None:
     ap.add_argument("--max-gen", type=int, default=1 << 30, help="cap on each prompt's own gen")
     ap.add_argument("--temperature", type=float, default=0, help="for prompts without their own; the server's other sampler defaults apply")
     a = ap.parse_args()
+    try:
+        k, n = map(int, a.shard.split("/"))
+    except ValueError:
+        ap.error(f"--shard takes k/n, for example 0/6 (got: {a.shard})")
+    # k >= n selects no prompt at all and the run would end in BENCH_DONE having measured nothing
+    if not 0 <= k < n:
+        ap.error(f"--shard k/n needs 0 <= k < n (got: {a.shard})")
     global MAXGEN, DEFTEMP
     MAXGEN = a.max_gen
     DEFTEMP = a.temperature
@@ -162,7 +169,6 @@ def main() -> None:
     if a.only_tasks:
         prompts = [p for p in prompts if p["task"] in a.only_tasks.split(",")]
     random.Random(2026).shuffle(prompts)                     # same order on every box -> shards mix tasks
-    k, n = map(int, a.shard.split("/"))
     prompts = prompts[k::n]
 
     outdir = os.path.dirname(os.path.abspath(a.out))
