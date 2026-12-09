@@ -31,14 +31,14 @@ openset-llm
 
 <p align="center"><sub>Linux (or WSL2), an x86-64 CPU with AVX-512 (fastest) or AVX2, 8 GB of RAM. No clone and no compiler: it installs the engine already built, downloads the model (~7.3 GB), then opens a chat page. <a href="#quick-start">Details, Docker and building from source</a></sub></p>
 
-**New since launch** (0.3.0 to 0.3.6, [release notes](https://github.com/opensetlabs/openset-llm/releases) · [changelog](CHANGELOG.md)):
+**New since launch** (0.3.0 to 0.3.7, [release notes](https://github.com/opensetlabs/openset-llm/releases) · [changelog](CHANGELOG.md)):
 
 - **One command to install**, with no clone and no compiler, and `openset-llm update` to move to the next release.
 - **A prebuilt engine on every release**, checked against its checksum (`./install.sh --prebuilt` in a clone).
 - **A container image on every release:** `ghcr.io/opensetlabs/openset-llm`, see [Run it locally](#run-it-locally).
 - **Laptops and desktops without AVX-512** (Intel Core, AMD Zen 1 to 3) run on new 256-bit kernels, 3.5× the old
   path there ([measured](#cpus-without-avx-512)).
-- **25 fixes from the community** in the engine, resume from disk, the installer and the benchmark tools, plus a
+- **38 fixes from the community** in the engine, resume from disk, the installer and the benchmark tools, plus a
   [deployment guide](docs/deployment.md) (WSL2 memory, systemd service) and a
   [smoke test](scripts/smoke-test.sh) for a running server.
 
