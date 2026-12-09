@@ -16,12 +16,18 @@
 param(
     [string]$ForkDir = "$PSScriptRoot\..\prism-llama",
     [string]$OpensetDir = "$PSScriptRoot\..",
-    [string]$MinGW = "C:\Users\Lenovo\AppData\Local\Microsoft\WinGet\Packages\MartinStorsjo.LLVM-MinGW.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe\llvm-mingw-20260616-ucrt-x86_64"
+    [string]$MinGW = ""
 )
 
 $ErrorActionPreference = "Stop"
-$Clang   = Join-Path $MinGW "bin\clang.exe"
-$ClangPP = Join-Path $MinGW "bin\clang++.exe"
+if ($MinGW) {
+    $Clang   = Join-Path $MinGW "bin\clang.exe"
+    $ClangPP = Join-Path $MinGW "bin\clang++.exe"
+} else {
+    $Clang   = (Get-Command clang.exe -ErrorAction SilentlyContinue).Source
+    $ClangPP = (Get-Command clang++.exe -ErrorAction SilentlyContinue).Source
+    if (-not $Clang -or -not $ClangPP) { throw "clang.exe/clang++.exe not found on PATH; pass -MinGW <toolchain root>" }
+}
 
 Write-Host "==> 1/3 copy kernels to ggml-cpu"
 $dst = Join-Path $ForkDir "ggml\src\ggml-cpu"

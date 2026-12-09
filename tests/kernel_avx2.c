@@ -17,8 +17,14 @@
 #include <immintrin.h>
 typedef uint16_t ggml_half;
 typedef struct { uint8_t qs[24]; uint8_t qh[2]; ggml_half d; } block_ptq1_0;
-#define GGML_CPU_FP16_TO_FP32(h) _cvtsh_ss(h)
-#define GGML_CPU_FP32_TO_FP16(f) _cvtss_sh((f), 0)
+static inline float ptq1_half_to_float(ggml_half h) {
+    return _mm_cvtss_f32(_mm_cvtph_ps(_mm_set1_epi16((short) h)));
+}
+static inline ggml_half ptq1_float_to_half(float f) {
+    return (ggml_half) _mm_extract_epi16(_mm_cvtps_ph(_mm_set1_ps(f), _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC), 0);
+}
+#define GGML_CPU_FP16_TO_FP32(h) ptq1_half_to_float(h)
+#define GGML_CPU_FP32_TO_FP16(f) ptq1_float_to_half(f)
 #define PTQ1F_NO_GGML
 #define PTQ1F_MIN(a, b) ((a) < (b) ? (a) : (b))
 #include "ptq1-common.h"
@@ -75,10 +81,10 @@ static int run_case(int64_t rows, int64_t k, int64_t m) {
     for (int64_t i = 0; i < rows * nb; ++i) random_block(w + i);
     ptq1p_entry e; memset(&e, 0, sizeof e);
     ptq1a_init_entry(&e, w, rows, k);
-    e.packed = aligned_alloc(64, (size_t) ((e.panel_stride * e.npanel + 63) / 64 * 64 + 64));
+    e.packed = ptq1_win_aligned_alloc(64, (size_t) ((e.panel_stride * e.npanel + 63) / 64 * 64 + 64));
     ptq1a_repack_panels(&e, 0, e.npanel);
     const size_t cb = ptq1p_col_bytes(k);
-    uint8_t * acts = aligned_alloc(64, (cb * (size_t) m + 63) / 64 * 64), * acts_ref = aligned_alloc(64, (cb + 63) / 64 * 64);
+    uint8_t * acts = ptq1_win_aligned_alloc(64, (cb * (size_t) m + 63) / 64 * 64), * acts_ref = ptq1_win_aligned_alloc(64, (cb + 63) / 64 * 64);
     float * x = malloc((size_t) (k * m) * sizeof(float));
     int bad = 0;
     for (int64_t t = 0; t < m; ++t) {
@@ -121,7 +127,8 @@ static int run_case(int64_t rows, int64_t k, int64_t m) {
         if (memcmp(out, ref, (size_t) (rows * m) * sizeof(float)) != 0) { printf("FAIL small-batch kernel M=%lld rows=%lld k=%lld\n", (long long) m, (long long) rows, (long long) k); ++bad; }
         if (!isnan(out[rows * m])) { printf("FAIL small-batch kernel wrote past the last row\n"); ++bad; }
     }
-    free(w); free(e.packed); free(acts); free(acts_ref); free(x); free(ref); free(out);
+    free(w); ptq1_win_aligned_free(e.packed); ptq1_win_aligned_free(acts); ptq1_win_aligned_free(acts_ref);
+    free(x); free(ref); free(out);
     return bad;
 }
 

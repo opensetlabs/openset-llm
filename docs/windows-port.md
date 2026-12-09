@@ -20,12 +20,17 @@ Linux:
 - `kernels/ptq1-avx2.inc` — the M = 1 ternary matmul kernel. The kernels only
   need a mutex, so on Windows a zero-initializable `SRWLOCK` is used as the
   `pthread_mutex_t` shim (`AcquireSRWLockExclusive` / `ReleaseSRWLockExclusive`).
-  `aligned_alloc` is replaced with `_aligned_malloc` on Windows.
-- `kernels/attn-fast.inc` — the attention kernel. Same `aligned_alloc` →
-  `_aligned_malloc` change on Windows.
+  Aligned heap buffers use `ptq1_win_aligned_alloc` / `ptq1_win_aligned_free`,
+  which are `aligned_alloc` / `free` on Linux and `_aligned_malloc` /
+  `_aligned_free` on Windows.
+- `kernels/attn-fast.inc` — the attention kernel. Same aligned allocation/free
+  pair. Fast attention is disabled on builds without AVX-512 so the scalar
+  fallback is not reached through this kernel.
+- `tests/kernel_avx2.c` — uses the same allocation/free pair and one set of
+  F16C conversion helpers across compilers.
 
-No Linux code path is affected: the guards compile the Linux branches
-unchanged.
+No Linux code path is affected: the guards compile to the original Linux
+branches unchanged.
 
 ## Building
 
@@ -40,7 +45,9 @@ Requirements:
 Then, from the repo root:
 
 ```powershell
+# clang.exe/clang++.exe on PATH (llvm-mingw or equivalent)
 powershell -ExecutionPolicy Bypass -File scripts\build-win.ps1
+# or: -MinGW <llvm-mingw root>
 ```
 
 The script copies `kernels/*` into the fork's `ggml/src/ggml-cpu/`, applies the
