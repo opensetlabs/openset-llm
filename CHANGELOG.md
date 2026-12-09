@@ -2,6 +2,34 @@
 
 All notable changes to openset-llm. Dates are YYYY-MM-DD.
 
+## 0.3.8 (unreleased)
+
+More models: four more of PrismML's ternary Bonsai models install with one flag, next to the default 27B. The
+engine is unchanged, and the default model's replies and speed are unchanged.
+
+Added
+
+- `./install.sh --model ID` (also `OPENSET_LLM_MODEL=ID`, and with the one-line install
+  `curl ... | OPENSET_LLM_MODEL=ID bash` or `openset-llm install --model ID`). The ids: `27b` (Ternary-Bonsai-2-27B,
+  still the default), `27b-2.5` (Ternary-Bonsai-2.5-27B), `9b`, `4b` and `2b` (Ternary-Bonsai-2-9B, -4B, -2B).
+  Measured speed, memory and answer quality of each are in [docs/models.md](docs/models.md).
+- Every model has its own folder, so installing one never removes another. `./serve` starts the model installed last
+  with `--model`; `./serve --model ID`, `./start --model ID` and `OPENSET_LLM_MODEL` choose another installed one
+  for a run. A download that fails leaves the model in use untouched.
+- The new models are downloaded from a pinned Hugging Face revision and checked against a SHA-256.
+- `serve`: its start-up line names the model. The small models keep speculative decoding on at long context on an
+  8 GB machine, where a 27B model switches to plain decoding above 4k.
+- One-line install: `openset-llm install --model ID` adds a model, and `openset-llm check --model ID` checks this
+  machine for it. Asking for a model from a release
+  that cannot install one (0.3.7 and earlier) is refused with a message, not answered with the 27B.
+- `bench/quick.sh --model ID --ctx N`.
+- README rewritten around a model table and quick starts; the long sections moved to `docs/` unchanged:
+  [benchmarks](docs/benchmarks.md), [CPUs](docs/cpus.md), [install](docs/install.md), [tuning](docs/tuning.md),
+  and new pages for [models](docs/models.md) and [integrations](docs/integrations.md).
+
+Thank you to @Adamtech2024, who proposed the 9B model as an install option and found the files it is built from
+(#174, #175), and to @kamikazem for asking for Bonsai 2.5 (#187).
+
 ## 0.3.7 (2026-12-09)
 
 Thirteen fixes from contributors. Speed, the engine and the model file are unchanged.
