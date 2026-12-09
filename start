@@ -4,24 +4,33 @@
 #
 #   ./start                 # http://127.0.0.1:8080
 #   ./start --port 9000     # any ./serve option works here too
+#   ./start --model 9b      # another model (27b, 27b-2.5, 9b, 4b, 2b): installed the first time it is asked for
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PREFIX=${OPENSET_LLM_HOME:-$HOME/.openset-llm}
-HOST=127.0.0.1; PORT=8080; WEBUI=1; HELP=0; SERVER_FLAGS=0; args=("$@")
+HOST=127.0.0.1; PORT=8080; WEBUI=1; HELP=0; SERVER_FLAGS=0; MODEL_ID=${OPENSET_LLM_MODEL:-}; args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
   case ${args[i]} in
     --host) HOST=${args[i+1]:-127.0.0.1} ;;
     --port) PORT=${args[i+1]:-8080} ;;
     --no-webui) WEBUI=0 ;;
+    --model) [ "$SERVER_FLAGS" = 1 ] || MODEL_ID=${args[i+1]:-} ;;
     --) SERVER_FLAGS=1 ;;   # llama-server flags follow (its last --host / --port still win, so keep reading those)
     -h|--help) [ "$SERVER_FLAGS" = 1 ] || HELP=1 ;;
   esac
 done
 # anywhere among the options, not only first: --help must never start the first-run install
-[ "$HELP" = 1 ] && { sed -n '2,6p' "$0"; exit 0; }
-if ! { [ -x "$PREFIX/bin/llama-server" ] && [ -f "$PREFIX/models/model.gguf" ]; }; then
+[ "$HELP" = 1 ] && { sed -n '2,7p' "$0"; exit 0; }
+# the model ./serve will start: --model, else the one installed last with --model, else the 27B
+WANT=${MODEL_ID:-$(cat "$PREFIX/models/default" 2>/dev/null || echo 27b)}
+MODEL_FILE=$PREFIX/models/$WANT/model.gguf; [ "$WANT" = 27b ] && MODEL_FILE=$PREFIX/models/model.gguf
+if [ ! -x "$PREFIX/bin/llama-server" ]; then
   echo "First run: installing (this downloads the model and can take a while)..."
-  bash "$HERE/install.sh"
+  bash "$HERE/install.sh" ${MODEL_ID:+--model "$MODEL_ID"}
+elif [ ! -f "$MODEL_FILE" ]; then
+  # the engine is here (built, or the prebuilt one get.sh fetched): only the model is missing, so leave the engine alone
+  echo "Installing the $WANT model (this downloads it and can take a while)..."
+  bash "$HERE/install.sh" --model-only ${MODEL_ID:+--model "$MODEL_ID"}
 fi
 SHOW=$HOST
 case $HOST in 0.0.0.0) SHOW=127.0.0.1 ;; ::) SHOW=::1 ;; esac

@@ -7,12 +7,14 @@
 # Then:  openset-llm            # start the server and open the chat page (any ./serve option works: --port 9000)
 #        openset-llm serve ...  # the server only
 #        openset-llm check      # what this machine will get
+#        openset-llm install --model 9b   # add another model (27b-2.5, 9b, 4b, 2b) and make it the default (27b switches back)
 #        openset-llm update     # move to the latest release
 #
 # Needs x86-64 Linux (or WSL2) with glibc 2.35 or newer (Ubuntu 22.04, Debian 12), curl, tar and python3.
 # On anything else, build from source: see the README.
 #
-# Settings (environment): OPENSET_LLM_VERSION=v0.3.3 picks a release; OPENSET_LLM_APP is where the scripts go
+# Settings (environment): OPENSET_LLM_VERSION=v0.3.3 picks a release; OPENSET_LLM_MODEL=9b installs that model
+# instead of the 27B (curl ... | OPENSET_LLM_MODEL=9b bash; an update keeps the model you have); OPENSET_LLM_APP is where the scripts go
 # (default ~/.local/share/openset-llm); OPENSET_LLM_HOME is where the engine and the model go (default ~/.openset-llm);
 # OPENSET_LLM_BIN_DIR is where the command goes (default ~/.local/bin).
 set -euo pipefail
@@ -73,6 +75,9 @@ main() {
     || die "could not download the sources of $version"
   [ -f "$stage/install.sh" ] && [ -f "$stage/serve" ] && [ -f "$stage/start" ] || die "the download of $version is incomplete"
   grep -q -- '--prebuilt' "$stage/install.sh" || die "$version has no prebuilt engine (0.3.3 is the first release with one). $from_source"
+  if [ -n "${OPENSET_LLM_MODEL:-}" ]; then   # an older release would ignore the choice and download the 27B
+    grep -q -- '--model)' "$stage/install.sh" || die "$version cannot install another model (0.3.8 is the first release that can); unset OPENSET_LLM_MODEL or pick a newer release"
+  fi
   echo "$version" > "$stage/.version"
 
   # the engine attached to that same release, checked against its SHA256SUMS; the model comes from Hugging Face
@@ -90,12 +95,14 @@ BIN_DIR='${bindir//\'/\'\\\'\'}'
 case \${1:-start} in
   start)   [ \$# -gt 0 ] && shift; exec "\$APP/start" "\$@" ;;
   serve)   shift; exec "\$APP/serve" "\$@" ;;
-  check)   exec "\$APP/install.sh" --check ;;
+  check)   shift; exec "\$APP/install.sh" --check "\$@" ;;
+  install) shift; exec "\$APP/install.sh" --model-only "\$@" ;;
   version) cat "\$APP/.version" ;;
   update)  curl -fsSL https://raw.githubusercontent.com/opensetlabs/openset-llm/main/get.sh | OPENSET_LLM_APP="\$APP" OPENSET_LLM_BIN_DIR="\$BIN_DIR" bash ;;
   help|-h|--help)
     echo "openset-llm [start] [serve options]   start the server and open the chat page"
     echo "openset-llm serve [options]           the server only (openset-llm serve --help lists the options)"
+    echo "openset-llm install --model 9b        add another model (27b-2.5, 9b, 4b, 2b) and make it the default (--model 27b switches back)"
     echo "openset-llm check | version | update" ;;
   *)       exec "\$APP/start" "\$@" ;;
 esac

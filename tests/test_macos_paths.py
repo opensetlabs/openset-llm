@@ -73,6 +73,13 @@ class MacosPaths(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn('16 GB', result.stderr)
 
+    def test_check_holds_small_models_to_their_own_floor(self):
+        result = self.install('--check', '--model', '9b', mem=8 * GIB)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.install('--check', '--model', '27b-2.5', mem=8 * GIB)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('16 GB', result.stderr)
+
     def test_check_refuses_intel_macs(self):
         result = self.install('--check', arch='x86_64')
         self.assertEqual(result.returncode, 1)

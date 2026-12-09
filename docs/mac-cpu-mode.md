@@ -17,7 +17,8 @@ Nothing extra is installed: the engine `./install.sh` builds on a Mac contains b
 
 ## What to expect
 
-Measured on an M2 with 16 GB (4 performance + 4 efficiency cores), greedy decoding, 2026-12-04.
+Measured on an M2 with 16 GB (4 performance + 4 efficiency cores) with the default 27B model, greedy decoding,
+2026-12-04. The other models were not measured in CPU mode.
 
 | Mode | Decode tok/s |
 |---|---|

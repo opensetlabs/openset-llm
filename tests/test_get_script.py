@@ -48,9 +48,10 @@ class GetScript(unittest.TestCase):
         path.write_text(content)
         path.chmod(0o755)
 
-    def release(self, install_rc=0, prebuilt=True, marker='new'):
+    def release(self, install_rc=0, prebuilt=True, marker='new', models=False):
         files = {
-            'install.sh': '#!/bin/bash\n# --prebuilt\n' if prebuilt else '#!/bin/bash\n',
+            'install.sh': ('#!/bin/bash\n# --prebuilt\n' if prebuilt else '#!/bin/bash\n')
+                          + ('# --model) picks the model\necho "model=${OPENSET_LLM_MODEL:-unset}" >> "$INSTALL_LOG"\n' if models else ''),
             'serve': f'#!/bin/sh\necho "serve {marker} $*"\n',
             'start': f'#!/bin/sh\necho "start {marker} $*"\n',
         }
@@ -231,6 +232,30 @@ class GetScript(unittest.TestCase):
         self.assertEqual(self.launcher().stdout.strip(), 'start old')
         self.assertFalse((self.work / '.local/share').exists())
         self.assertFalse((self.work / '.local/bin').exists())
+        self.assertEqual([p.name for p in self.app.parent.iterdir()], ['openset-llm'])
+
+    def test_model_choice_reaches_the_installer_of_a_release_that_has_it(self):
+        self.release(models=True)
+        result = self.get(OPENSET_LLM_MODEL='9b')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.work / 'install.log').read_text().splitlines()[0], 'model=9b')
+        # the command adds or switches models with the engine it has (a prebuilt install has no compiler)
+        (self.work / 'install.log').unlink()
+        self.assertEqual(self.launcher('install', '--model', '27b').returncode, 0)
+        self.assertEqual(self.launcher('check', '--model', '9b').returncode, 0)
+        self.assertEqual([l.split('|')[0] for l in (self.work / 'install.log').read_text().splitlines() if '|' in l],
+                         ['--model-only --model 27b', '--check --model 9b'])
+        self.assertIn('install --model 9b', self.launcher('help').stdout)
+
+    def test_model_choice_is_refused_for_a_release_that_would_ignore_it(self):
+        self.release(marker='old')
+        self.assertEqual(self.get().returncode, 0)
+        (self.work / 'install.log').unlink()
+        result = self.get(OPENSET_LLM_MODEL='9b')       # that release's installer knows one model: the 27B
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('cannot install another model', result.stderr)
+        self.assertFalse((self.work / 'install.log').exists())     # nothing was downloaded for the wrong model
+        self.assertEqual(self.launcher().stdout.strip(), 'start old')
         self.assertEqual([p.name for p in self.app.parent.iterdir()], ['openset-llm'])
 
     def test_release_without_a_prebuilt_engine_is_refused(self):
