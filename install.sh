@@ -139,9 +139,11 @@ fi
 PY=python3
 # GGUF tooling uses postponed annotations; fail with an actionable message
 # instead of surfacing a SyntaxError from the bundled reader on old Python.
-python_version=$(python3 -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")' 2>/dev/null || true)
-if [ -z "$python_version" ] || ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 7) else 1)' >/dev/null 2>&1; then
-  die "Python 3.7 or newer is required for MTP preparation (found ${python_version:-unknown}); install a newer python3 or rerun with --no-mtp"
+if [ "$MTP" = 1 ] && [ ! -f "$PREFIX/models/model.gguf" ]; then
+  python_version=$(python3 -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")' 2>/dev/null || true)
+  if [ -z "$python_version" ] || ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 7) else 1)' >/dev/null 2>&1; then
+    die "Python 3.7 or newer is required for MTP preparation (found ${python_version:-unknown}); install a newer python3 or rerun with --no-mtp"
+  fi
 fi
 # the MTP graft reads GGUF (gguf-py: numpy, pyyaml). It runs as python3 -I below, which sees neither the user's
 # site-packages (pip install --user) nor PYTHONPATH, so look for the modules the same way

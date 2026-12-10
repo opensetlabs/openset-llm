@@ -90,6 +90,17 @@ class InstallRegression(unittest.TestCase):
         self.assertIn("Python 3.7 or newer is required", result.stderr)
         self.assertIn("--no-mtp", result.stderr)
 
+    def test_old_python_does_not_block_no_mtp_install(self):
+        self.command(self.tools / "python3", "#!/bin/sh\n"
+            "case \"$1 $2\" in\n"
+            "  -c*) printf 'unexpected Python version check\\n' >&2; exit 99 ;;\n"
+            "esac\n")
+        result = self.install("--model-only", "--no-mtp")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Python 3.7 or newer is required", result.stderr)
+        self.assertTrue((self.prefix / "models/model.gguf").exists())
+        self.assertTrue((self.prefix / "models/no-mtp").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
