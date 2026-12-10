@@ -63,3 +63,22 @@ Check health and logs:
 curl -fsS http://127.0.0.1:8080/health
 journalctl --user -u openset-llm -f
 ```
+
+---
+
+## Prometheus metrics
+
+`./serve` passes every flag after `--` to the engine, and the engine already exposes Prometheus metrics, so no proxy is needed:
+
+```sh
+./serve -- --metrics
+```
+
+The endpoint is served on the same host and port as the API, `http://127.0.0.1:8080/metrics` with the defaults. A minimal Prometheus scrape config:
+
+```yaml
+scrape_configs:
+  - job_name: openset-llm
+    static_configs:
+      - targets: ["127.0.0.1:8080"]
+```
