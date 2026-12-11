@@ -24,6 +24,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#if defined(_WIN32)
+#include <malloc.h>
+#define ptq1_win_aligned_alloc(alignment, size) _aligned_malloc((size), (alignment))
+#define ptq1_win_aligned_free(p) _aligned_free(p)
+#else
+#define ptq1_win_aligned_alloc(alignment, size) aligned_alloc((alignment), (size))
+#define ptq1_win_aligned_free(p) free(p)
+#endif
 
 #if defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512VNNI__) && defined(__F16C__)
 #define ATTNF_SIMD 1
@@ -73,8 +81,8 @@ struct attnf_ws_owner {
     attnf_ws * value = NULL;
     ~attnf_ws_owner() {
         if (value) {
-            free(value->Q);   // Q is the first slice of the aligned allocation
-            free(value);
+            ptq1_win_aligned_free(value->Q);   // Q is the first slice of the aligned allocation
+            ptq1_win_aligned_free(value);
         }
     }
 };
@@ -84,10 +92,10 @@ static attnf_ws * attnf_ws_get(void) {
     if (owner.value) return owner.value;
     const size_t RD = (size_t) ATTNF_RMAX * ATTNF_DMAX, TD = (size_t) ATTNF_T * ATTNF_DMAX, RT = (size_t) ATTNF_RMAX * ATTNF_T;
     const size_t bytes = sizeof(float) * (RD + ATTNF_RMAX + TD + TD + RT + RT + RD + RD) + 2 * RD + TD + 64 * 16;
-    char * p = (char *) aligned_alloc(64, (bytes + 63) / 64 * 64);
+    char * p = (char *) ptq1_win_aligned_alloc(64, (bytes + 63) / 64 * 64);
     if (!p) return NULL;
-    attnf_ws * w = (attnf_ws *) aligned_alloc(64, (sizeof(attnf_ws) + 63) / 64 * 64);
-    if (!w) { free(p); return NULL; }
+    attnf_ws * w = (attnf_ws *) ptq1_win_aligned_alloc(64, (sizeof(attnf_ws) + 63) / 64 * 64);
+    if (!w) { ptq1_win_aligned_free(p); return NULL; }
     memset(w, 0, sizeof(*w));
 #define ATTNF_TAKE(dst, T_, n) do { dst = (T_ *) p; p += ((n) * sizeof(T_) + 63) / 64 * 64; } while (0)
     ATTNF_TAKE(w->Q, float, RD);  ATTNF_TAKE(w->Qu, uint8_t, RD); ATTNF_TAKE(w->Qu2, uint8_t, RD); ATTNF_TAKE(w->dQ, float, ATTNF_RMAX);
