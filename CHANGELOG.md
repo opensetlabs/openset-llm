@@ -2,6 +2,13 @@
 
 All notable changes to openset-llm. Dates are YYYY-MM-DD.
 
+## Unreleased
+
+Added
+
+- The engine loads the `lfm3` architecture (`patches/0011-lfm3.patch`). No model is added to `--model`; run an LFM3 GGUF
+  with the engine's `llama-server`.
+
 ## 0.3.8 (2026-12-09)
 
 More models: four more of PrismML's ternary Bonsai models install with one flag, next to the default 27B. The
