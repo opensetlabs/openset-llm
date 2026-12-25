@@ -1,5 +1,5 @@
 diff --git a/src/llama-arch.cpp b/src/llama-arch.cpp
-index 2119098b0..d76788e87 100644
+index 2119098..d76788e 100644
 --- a/src/llama-arch.cpp
 +++ b/src/llama-arch.cpp
 @@ -125,6 +125,7 @@ static const std::map<llm_arch, const char *> LLM_ARCH_NAMES = {
@@ -27,7 +27,7 @@ index 2119098b0..d76788e87 100644
          case LLM_ARCH_BAILINGMOE3:
              return true;
 diff --git a/src/llama-arch.h b/src/llama-arch.h
-index bdd58a766..d6ddcf8cf 100644
+index bdd58a7..d6ddcf8 100644
 --- a/src/llama-arch.h
 +++ b/src/llama-arch.h
 @@ -130,6 +130,7 @@ enum llm_arch {
@@ -39,7 +39,7 @@ index bdd58a766..d6ddcf8cf 100644
      LLM_ARCH_SMALLTHINKER,
      LLM_ARCH_LLADA,
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index a31e031fb..ca0e3c651 100644
+index a31e031..ca0e3c6 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
 @@ -296,6 +296,7 @@ static llama_model * llama_model_mapping(llm_arch arch, const llama_model_params
@@ -84,7 +84,7 @@ index a31e031fb..ca0e3c651 100644
          case LLM_ARCH_SEED_OSS:
          case LLM_ARCH_GROVEMOE:
 diff --git a/src/models/lfm2.cpp b/src/models/lfm2.cpp
-index 9a4295557..ac16a3e53 100644
+index 9a42955..ac16a3e 100644
 --- a/src/models/lfm2.cpp
 +++ b/src/models/lfm2.cpp
 @@ -14,6 +14,16 @@ void llama_model_lfm2::load_arch_hparams(llama_model_loader & ml) {
@@ -196,3 +196,18 @@ index 9a4295557..ac16a3e53 100644
          cur = ggml_add(ctx0, cur, ffn_out);
  
          cur = build_cvec(cur, il);
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 54baf97..56f1c1b 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -3751,7 +3751,9 @@ private:
+                             const bool has_new_tokens = (n_past < slot.task->n_tokens());
+ 
+                             // the largest pos_min required for a checkpoint to be useful
+-                            const auto pos_min_thold = std::max(0, pos_next - n_swa - (has_new_tokens ? 0 : 1));
++                            // a recurrent state holds one position only: with it, the window does not move the threshold (LFM3)
++                            const int32_t n_swa_reuse = llama_model_is_recurrent(model_tgt) || llama_model_is_hybrid(model_tgt) ? 0 : n_swa;
++                            const auto pos_min_thold = std::max(0, pos_next - n_swa_reuse - (has_new_tokens ? 0 : 1));
+ 
+                             if (n_past > 0 && n_past <= slot.prompt.n_tokens()) {
+                                 const auto pos_min = llama_memory_seq_pos_min(llama_get_memory(ctx_tgt), slot.id);

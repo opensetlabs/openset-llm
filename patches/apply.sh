@@ -19,7 +19,8 @@
 #    on disk without a checkpoint in RAM (unset = 0007's resume logic); and state files are sealed with a trailer, so a
 #    file cut short on disk is written again instead of aborting the server.
 # 12. 0011-*.patch: the lfm3 architecture (LFM3 = lfm2 plus a sliding-window pattern, an attention gate, post-norms and
-#    rope_freqs), so ternary LFM3 files (PTQ1_0, prism.hadamard) run on the same kernels.
+#    rope_freqs), so ternary LFM3 files (PTQ1_0, prism.hadamard) run on the same kernels; and the server continues an
+#    LFM3 chat from its end instead of reading the last ~500 tokens again.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 src=${1:?usage: apply.sh <llama.cpp checkout>}
