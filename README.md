@@ -112,8 +112,23 @@ git clone https://github.com/opensetlabs/openset-llm && cd openset-llm
 ./serve                       # chat at http://127.0.0.1:8080, API at /v1
 ```
 
-`./start` does all of it in one go and opens the chat page. Docker, Windows (WSL2), cloud VMs and prebuilt
-binaries: [docs/install.md](docs/install.md). Running it as a service: [docs/deployment.md](docs/deployment.md).
+`./start` does all of it in one go. Docker, Windows (native or WSL2), cloud VMs and prebuilt binaries:
+[docs/install.md](docs/install.md); the native Windows scripts are described in [docs/windows.md](docs/windows.md).
+Running it as a service: [docs/deployment.md](docs/deployment.md).
+
+**Windows (native, PowerShell 5.1+).** Needs Git, CMake, Ninja, Python 3 and `curl.exe` on `PATH`, plus a 64-bit
+Intel/AMD CPU. This downloads the release sources, builds the engine, fetches the model and installs an
+`openset-llm` launcher:
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/opensetlabs/openset-llm/main/get.ps1 -OutFile "$env:TEMP\get.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\get.ps1"
+& "$env:LOCALAPPDATA\openset-llm\bin\openset-llm.cmd"
+```
+
+Add `%LOCALAPPDATA%\openset-llm\bin` to `PATH` to call `openset-llm` directly. The API is at
+`http://127.0.0.1:8080/v1`; standard Windows builds do not embed the chat page. Memory placement with
+`-MemoryMode ram|shared|vram`, optional Vulkan, and all install options are in [docs/windows.md](docs/windows.md).
 
 <p align="center"><img src="docs/chat-page.png" width="640" alt="The chat page"></p>
 
@@ -291,7 +306,7 @@ five minutes:
 |---|---|
 | [docs/models.md](docs/models.md) | every model: files, memory, speed, quality, what was not measured |
 | [docs/benchmarks.md](docs/benchmarks.md) | the 27B benchmark in full: engines, long context, agent loops, quality |
-| [docs/install.md](docs/install.md) | Linux, Docker, Windows (WSL2), cloud, prebuilt binaries |
+| [docs/install.md](docs/install.md) | Linux, Docker, Windows (native and WSL2), cloud, prebuilt binaries |
 | [docs/integrations.md](docs/integrations.md) | OpenAI SDK, curl, coding agents, Open WebUI |
 | [docs/tuning.md](docs/tuning.md) | memory budget, long context, `--multi`, LoRA adapters |
 | [docs/cpus.md](docs/cpus.md) | which CPUs get which kernels, and the AVX2 measurements |
@@ -315,7 +330,6 @@ openset-llm is built in the open. The last three releases (0.3.5 to 0.3.7) were 
 What is being worked on in the open. No dates: each lands when it is measured and reviewed.
 
 - **macOS on Apple Silicon** ([#177](https://github.com/opensetlabs/openset-llm/pull/177), [#79](https://github.com/opensetlabs/openset-llm/issues/79))
-- **Native Windows** ([#170](https://github.com/opensetlabs/openset-llm/pull/170), [#161](https://github.com/opensetlabs/openset-llm/pull/161))
 - **ARM64 kernels** ([#11](https://github.com/opensetlabs/openset-llm/issues/11))
 - **More models** ([#156](https://github.com/opensetlabs/openset-llm/issues/156))
 - **Guides for coding agents, gateways and metrics** ([#15](https://github.com/opensetlabs/openset-llm/pull/15), [#28](https://github.com/opensetlabs/openset-llm/pull/28), [#196](https://github.com/opensetlabs/openset-llm/pull/196))

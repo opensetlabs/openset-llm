@@ -1,7 +1,7 @@
 # Installing and running
 
 The short version is in the [README](../README.md#quick-start). This page has every route: one command, from source,
-Docker, Windows (WSL2), prebuilt engines, and how to check an install.
+Docker, Windows (native or WSL2), prebuilt engines, and how to check an install.
 
 Every route installs the default 27B model unless you name another: `./install.sh --model 9b` in a clone,
 `OPENSET_LLM_MODEL=9b` in front of the one-line install, or `openset-llm install --model 9b` afterwards
@@ -24,6 +24,20 @@ cmake/ninja/compiler through apt when it can.
 ```sh
 git clone https://github.com/opensetlabs/openset-llm && cd openset-llm && ./install.sh && ./serve
 ```
+
+**Windows (native, no WSL).** Use PowerShell 5.1+ on 64-bit Windows 10/11. Git, CMake, Ninja, Python 3 and
+`curl.exe` must be on `PATH`; the installer downloads the C/C++ toolchain itself. From a clone:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Check
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Model 4b
+powershell -ExecutionPolicy Bypass -File .\start.ps1
+```
+
+Or install the latest release with `get.ps1` (printed in the [README](../README.md#quick-start)). The API listens
+on `http://127.0.0.1:8080/v1`; standard Windows builds do not include the chat web page. Vulkan is built
+automatically when the LunarG SDK is found (`-NoVulkan` for CPU-only), and `serve.ps1 -MemoryMode ram|shared|vram`
+selects placement. Full prerequisites, commands and limitations: [docs/windows.md](windows.md).
 
 **Docker** (portable build: picks the best kernel for whatever CPU it lands on). Give Docker at least 8 GB of memory.
 
@@ -66,8 +80,9 @@ curl http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/jso
   -d '{"messages":[{"role":"user","content":"Write a haiku about cache misses."}]}'
 ```
 
-Or check the health endpoint, the model list and one reply in one go: `bash scripts/smoke-test.sh`.
-To keep the server running in the background as a systemd service, see [docs/deployment.md](deployment.md).
+Or check the health endpoint, the model list and one reply in one go: `bash scripts/smoke-test.sh` on Linux/macOS,
+or `powershell -ExecutionPolicy Bypass -File scripts\smoke-test.ps1` on Windows.
+To keep the Linux server running in the background as a systemd service, see [docs/deployment.md](deployment.md).
 
 ## In the cloud
 

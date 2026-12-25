@@ -9,6 +9,7 @@
 #include <mutex>
 #include <vector>
 #include <cstring>
+#include "ptq1-win.h"
 struct x1q4k_blk { uint16_t d, dmin; uint8_t scales[12]; uint8_t qs[128]; };           // = block_q4_K (144 B)
 struct x1q8k_blk { float d; int8_t qs[256]; int16_t bsums[16]; };                        // = block_q8_K (292 B)
 static_assert(sizeof(x1q4k_blk) == 144, "q4_K layout");
@@ -33,7 +34,7 @@ static x1q4k_e * x1q4k_build(const void * key, const void * data, int64_t k, int
     const auto * w = &wv;
     auto * e = new x1q4k_e();
     e->src = key; e->k = k; e->rows = rows; e->nsb = e->k / 256; e->npanel = e->rows / 16;
-    e->packed = (uint8_t *) aligned_alloc(64, (size_t) e->npanel * e->nsb * X1Q4K_SBB);
+    e->packed = (uint8_t *) ptq1_aligned_alloc(64, (size_t) e->npanel * e->nsb * X1Q4K_SBB);
     for (int64_t p = 0; p < e->npanel; ++p) for (int64_t sb = 0; sb < e->nsb; ++sb) {
         uint8_t * o = e->packed + ((size_t) p * e->nsb + sb) * X1Q4K_SBB;
         for (int r = 0; r < 16; ++r) {
@@ -173,7 +174,7 @@ static x1q4k_e * x1q6k_get(const ggml_tensor * w) {
     for (auto * e : x1q6k_list) if (e->src == w->data) return e;
     auto * e = new x1q4k_e();
     e->src = w->data; e->k = w->ne[0]; e->rows = w->ne[1]; e->nsb = e->k / 256; e->npanel = e->rows / 16;
-    e->packed = (uint8_t *) aligned_alloc(64, (size_t) e->npanel * e->nsb * X1Q6K_SBB);
+    e->packed = (uint8_t *) ptq1_aligned_alloc(64, (size_t) e->npanel * e->nsb * X1Q6K_SBB);
     for (int64_t p = 0; p < e->npanel; ++p) for (int64_t sb = 0; sb < e->nsb; ++sb) {
         uint8_t * o = e->packed + ((size_t) p * e->nsb + sb) * X1Q6K_SBB;
         for (int r = 0; r < 16; ++r) {

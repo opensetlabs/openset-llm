@@ -1,5 +1,8 @@
 # Running openset-llm in WSL2 and with systemd
 
+Native Windows (`install.ps1` / `serve.ps1`) runs in the foreground and accepts the same `-MemoryMode ram|shared|vram`
+options; see [windows.md](windows.md). Use WSL2 below if you want Linux systemd or the embedded chat web page.
+
 ## Windows (WSL2): make sure WSL2 has at least 8 GB of RAM
 
 By default, Windows allocates half of host RAM to WSL2. On a 16 GB laptop, setting an explicit `10GB` limit gives `openset-llm` full 8 GB headroom right from the first launch.
