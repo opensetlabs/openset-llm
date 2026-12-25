@@ -146,12 +146,18 @@ $ModelDir = $Cfg.Mdir
 $MinDiskGb = [int]$Cfg.PeakGb + $EngineDiskGb
 
 # ---------------------------------------------------------------- RAM / environment check
-$cpuName = try { (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim() } catch { $env:PROCESSOR_ARCHITECTURE }
+$cpuName = try { (Get-ItemProperty -LiteralPath 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0' -ErrorAction Stop).ProcessorNameString.Trim() } catch { $null }
+if (-not $cpuName) { $cpuName = try { (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim() } catch { $env:PROCESSOR_ARCHITECTURE } }
 Say "CPU: $cpuName"
 $fileName = 'AVX2 / FMA / F16C 256-bit kernels (native build)'
 Say "Path: $fileName"
 $memKb = 0
-try { $memKb = [long]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1024) } catch { $memKb = 0 }
+try {
+    Add-Type -AssemblyName Microsoft.VisualBasic -ErrorAction Stop
+    $memKb = [long]((New-Object Microsoft.VisualBasic.Devices.ComputerInfo).TotalPhysicalMemory / 1024)
+} catch {
+    try { $memKb = [long]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1024) } catch { $memKb = 0 }
+}
 if ($memKb -gt 0) { Say ("RAM: {0} MiB" -f [math]::Floor($memKb / 1024)) }
 Say "Model: $Model"
 if ($memKb -gt 0 -and $memKb -lt [long]$Cfg.MinRamKb) {
@@ -236,6 +242,7 @@ function Get-EngineFingerprint {
             $nameBytes = [Text.Encoding]::UTF8.GetBytes($f.Name + "`n")
             $ms.Write($nameBytes, 0, $nameBytes.Length)
             $bytes = [IO.File]::ReadAllBytes($f.FullName)
+            $bytes = [Text.Encoding]::UTF8.GetBytes([Text.Encoding]::UTF8.GetString($bytes).Replace("`r", ''))
             $ms.Write($bytes, 0, $bytes.Length)
         }
         $ms.Position = 0

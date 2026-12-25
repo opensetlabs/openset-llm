@@ -325,7 +325,12 @@ if ($Multi -ge 2) {
 } else {
     $CtxTotal = $Ctx
     if ($Ctx -gt 8192 -and -not $Kv8 -and $Kvq -eq '') {
-        $memGb = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 0)
+        try {
+            Add-Type -AssemblyName Microsoft.VisualBasic -ErrorAction Stop
+            $memGb = [math]::Round((New-Object Microsoft.VisualBasic.Devices.ComputerInfo).TotalPhysicalMemory / 1GB, 0)
+        } catch {
+            $memGb = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 0)
+        }
         if ($memGb -lt 8) {
             [Console]::Error.WriteLine("warning: --ctx $Ctx > 8192 may exhaust RAM on this machine; use --kv8 or a smaller --ctx")
         }

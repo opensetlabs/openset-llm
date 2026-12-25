@@ -100,8 +100,11 @@ under `C:\VulkanSDK`. Use `-Vulkan` to require the backend and `-NoVulkan` for a
 provides Vulkan is still required at run time.
 
 Both GPU modes reject `--multi` above 1 and ignore KV quantization/adaptation flags with a note. Vulkan is optional:
-on small or old GPUs CPU-only `ram` can be faster; measure before choosing. The engine build is cached in
-`bin\.stamp`; changing the patches or installer triggers a rebuild, and the build log is written under
+on small or old GPUs CPU-only `ram` can be faster; measure before choosing. On one Windows test machine (Core
+i5-4570, 16 GB RAM, Radeon RX550 4 GB) generation was faster in `ram` than with full Vulkan GPU offload:
+2B 15 vs 9 tok/s and 4B 12 vs 5 tok/s. Prompt processing was similar or noisy (2B 62 vs 67 tok/s, 4B 29 vs 27
+tok/s for 256 tokens). That is why `ram` is the default. The engine build is cached in `bin\.stamp`; changing the
+patches or installer triggers a rebuild, and the build log is written under
 `C:\openset-llm\logs`.
 
 ## Files and settings
