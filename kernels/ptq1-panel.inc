@@ -8,6 +8,7 @@
 // (no horizontal reductions), and int32 sums run across a full Q8_0 block (8 steps) before
 // one float flush -- numerics identical to Q8_0 x PTQ1_0 up to float summation order.
 // Bytes: 64 per 320 trits (1.6 bpw) + 16 fp16 scales per panel per 128-k group.
+#include "ptq1-win.h"
 #if defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512VNNI__)
 
 static ptq1p_entry * ptq1p_list = NULL;
@@ -139,6 +140,10 @@ static void ptq1p_prof_dump(void) {
 static char * ptq1p_huge_base; static size_t ptq1p_huge_size, ptq1p_huge_used; static int ptq1p_huge_init;
 static pthread_mutex_t ptq1p_huge_mu = PTHREAD_MUTEX_INITIALIZER;
 static void * ptq1p_alloc_huge(size_t bytes) {
+#if defined(_WIN32)
+    (void) bytes;
+    return NULL;
+#else
     pthread_mutex_lock(&ptq1p_huge_mu);
     if (!ptq1p_huge_init) {
         ptq1p_huge_init = 1;
@@ -157,15 +162,20 @@ static void * ptq1p_alloc_huge(size_t bytes) {
     if (ptq1p_huge_base && ptq1p_huge_used + need <= ptq1p_huge_size) { r = ptq1p_huge_base + ptq1p_huge_used; ptq1p_huge_used += need; }
     pthread_mutex_unlock(&ptq1p_huge_mu);
     return r;
+#endif
 }
 static void * ptq1p_alloc_packed(size_t bytes) {
+#if defined(_WIN32)
+    return ptq1_aligned_alloc(64, (bytes + 63) / 64 * 64);
+#else
     const char * thp = getenv("GGML_PTQ1_THP");
     if (thp && atoi(thp) == 2) { void * p = ptq1p_alloc_huge(bytes); if (p) return p; }
-    if (!(thp && atoi(thp) == 1)) return aligned_alloc(64, (bytes + 63) / 64 * 64);
+    if (!(thp && atoi(thp) == 1)) return ptq1_aligned_alloc(64, (bytes + 63) / 64 * 64);
     const size_t huge = (size_t) 2 << 20, sz = (bytes + huge - 1) / huge * huge;
-    void * p = aligned_alloc(huge, sz);
+    void * p = ptq1_aligned_alloc(huge, sz);
     if (p) madvise(p, sz, MADV_HUGEPAGE);
     return p;
+#endif
 }
 
 // GGML_PTQ1_TRACE=1 (dev only, K6): every thread times the phases of every M = 1 call and the dump at exit shows

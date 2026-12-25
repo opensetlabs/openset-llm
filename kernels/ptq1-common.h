@@ -4,6 +4,7 @@
 // One source of truth for the layout: the AVX-512 kernel (ptq1-panel.inc) and the NEON
 // kernel (ptq1-panel-neon.h) both consume what this file produces.
 #pragma once
+#include "ptq1-win.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>

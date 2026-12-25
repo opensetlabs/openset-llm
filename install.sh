@@ -4,6 +4,9 @@
 #   ./install.sh                 # CPU check, build for this machine, download + prepare the model
 #   ./install.sh --portable      # build one binary set for every x86-64 CPU (picks the best kernel at run time:
 #                                #   AVX-512 where the CPU has it, the 256-bit AVX2 / AVX-VNNI kernels where it does not)
+#   ./install.sh --vulkan        # also build the Vulkan GPU backend (default: auto when libvulkan-dev, glslc and
+#                                #   spirv-headers are present and --portable is not set); ./serve picks RAM/GPU at run time
+#   ./install.sh --no-vulkan     # build the CPU backend only
 #   ./install.sh --prebuilt      # fetch the engine built for the latest release instead of building (no compiler
 #                                #   needed; checksum verified; must match this checkout's engine sources)
 #   ./install.sh --bin-url URL   # fetch a prebuilt tarball (made by scripts/package.sh) instead of building
@@ -18,6 +21,9 @@
 #                                #   2b       Ternary Bonsai 2 2B    (2 GB of RAM, 0.4 GB of download; plain decoding)
 #                                # Each model has its own folder, so installing one never removes another.
 #
+# Memory modes at run time: ./serve --memory ram (default, CPU/RAM only), shared (partial GPU offload) or vram
+# (everything on GPU, fails if it does not fit). Linux Vulkan needs libvulkan-dev glslc spirv-headers and a working
+# Vulkan driver; GPU modes size layers with scripts/memory_plan.py.
 # Everything goes to $OPENSET_LLM_HOME (default ~/.openset-llm). Model weights come from Hugging Face; nothing is redistributed.
 set -euo pipefail
 
@@ -30,11 +36,14 @@ MODEL=${OPENSET_LLM_MODEL:-}
 ENGINE_DISK_GB=2        # what the engine needs on its own: the free-disk floor below
 
 PORTABLE=0; BIN_URL=${OPENSET_LLM_BIN_URL:-}; MTP=1; CHECK_ONLY=0; MODEL_ONLY=0; PREBUILT=0; ENGINE_ID_ONLY=0
+VULKAN=${OPENSET_LLM_VULKAN:-auto}
 RELEASE_URL=${OPENSET_LLM_RELEASE_URL:-https://github.com/opensetlabs/openset-llm/releases/latest/download}
 RELEASE_TARBALL=openset-llm-linux-x86_64.tar.gz
 while [ $# -gt 0 ]; do
   case $1 in
     --portable) PORTABLE=1 ;;
+    --vulkan) VULKAN=1 ;;
+    --no-vulkan) VULKAN=0 ;;
     --prebuilt) PREBUILT=1 ;;
     --engine-id) ENGINE_ID_ONLY=1 ;;   # for scripts/package.sh: print what identifies the engine sources, then exit
     --bin-url) [ $# -ge 2 ] || { echo "--bin-url needs a URL" >&2; exit 2; }; BIN_URL=$2; shift ;;
@@ -43,11 +52,15 @@ while [ $# -gt 0 ]; do
     --model-only) MODEL_ONLY=1 ;;
     --model) [ $# -ge 2 ] || { echo "--model needs a model id (27b, 27b-2.5, 9b, 4b or 2b)" >&2; exit 2; }; MODEL=$2; shift ;;
     --model=*) MODEL=${1#--model=} ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
+case $VULKAN in auto|0|1) ;; *) echo "--vulkan / OPENSET_LLM_VULKAN must be auto, 1 or 0" >&2; exit 2 ;; esac
+if [ "$VULKAN" = 1 ] && { [ "$PREBUILT" = 1 ] || [ -n "$BIN_URL" ] || [ "$MODEL_ONLY" = 1 ]; }; then
+  echo "--vulkan builds the engine from source; do not combine it with --prebuilt, --bin-url or --model-only" >&2; exit 2
+fi
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -186,10 +199,25 @@ need_tools=()
 command -v curl >/dev/null || need_tools+=(curl)
 command -v python3 >/dev/null || need_tools+=(python3)
 BUILD=1; { [ -n "$BIN_URL" ] || [ "$MODEL_ONLY" = 1 ]; } && BUILD=0
+# Vulkan is enabled automatically only when the build tools are present and --portable was not asked for;
+# --vulkan forces it, --no-vulkan (or OPENSET_LLM_VULKAN=0) keeps the engine CPU-only.
+VULKAN_BUILD=0
+if [ "$BUILD" = 1 ]; then
+  case $VULKAN in
+    1) VULKAN_BUILD=1 ;;
+    auto)
+      if [ "$PORTABLE" = 0 ] \
+        && { command -v glslc >/dev/null 2>&1 || [ -x "${VULKAN_SDK:-}/bin/glslc" ]; } \
+        && { [ -f /usr/include/vulkan/vulkan.h ] || [ -f "${VULKAN_SDK:-}/include/vulkan/vulkan.h" ]; } \
+        && { [ -f /usr/include/spirv/unified1/spirv.hpp ] || [ -f "${VULKAN_SDK:-}/include/spirv/unified1/spirv.hpp" ]; }; then
+        VULKAN_BUILD=1
+      fi ;;
+  esac
+fi
 # An engine already built from these sources leaves this run no engine work, so decide the cache here,
 # before the tool checks: a cached install must not be asked for a compiler it will not use.
 if [ "$BUILD" = 1 ]; then
-  stamp="$FORK_SHA portable=$PORTABLE $(cat "$HERE/install.sh" "$HERE/patches/apply.sh" "$HERE"/patches/*.patch "$HERE"/kernels/* | cksum | cut -d' ' -f1)"
+  stamp="$FORK_SHA portable=$PORTABLE vulkan=${VULKAN_BUILD:-0} $(cat "$HERE/install.sh" "$HERE/patches/apply.sh" "$HERE"/patches/*.patch "$HERE"/kernels/* | cksum | cut -d' ' -f1)"
   if [ -x "$PREFIX/bin/llama-server" ] && [ "$(cat "$PREFIX/bin/.stamp" 2>/dev/null)" = "$stamp" ]; then
     say "Engine already built for this source; skipping the build"
     BUILD=0
@@ -205,6 +233,11 @@ if [ "$BUILD" = 1 ]; then
   command -v cmake >/dev/null || need_tools+=(cmake)
   command -v c++ >/dev/null || need_tools+=(build-essential)
   command -v ninja >/dev/null || need_tools+=(ninja-build)
+fi
+if [ "$BUILD" = 1 ] && [ "$VULKAN_BUILD" = 1 ]; then
+  command -v glslc >/dev/null 2>&1 || { [ -x "${VULKAN_SDK:-}/bin/glslc" ] || need_tools+=(glslc); }
+  [ -f /usr/include/vulkan/vulkan.h ] || [ -f "${VULKAN_SDK:-}/include/vulkan/vulkan.h" ] || need_tools+=(libvulkan-dev)
+  [ -f /usr/include/spirv/unified1/spirv.hpp ] || [ -f "${VULKAN_SDK:-}/include/spirv/unified1/spirv.hpp" ] || need_tools+=(spirv-headers)
 fi
 if [ ${#need_tools[@]} -gt 0 ]; then
   say "Installing: ${need_tools[*]}"
@@ -228,6 +261,15 @@ fi
 for t in curl python3; do command -v $t >/dev/null || die "missing $t"; done
 if [ "$NEED_GIT" = 1 ]; then command -v git >/dev/null || die "missing git; install git to build the engine or fetch the MTP reader"; fi
 if [ "$BUILD" = 1 ]; then for t in cmake c++; do command -v $t >/dev/null || die "missing $t. On Ubuntu or Debian: sudo apt install -y build-essential cmake git (or use --bin-url)"; done; fi
+if [ "$BUILD" = 1 ] && [ "$VULKAN_BUILD" = 1 ]; then
+  if [ -n "${VULKAN_SDK:-}" ]; then export PATH="$VULKAN_SDK/bin:$PATH"; fi
+  command -v glslc >/dev/null 2>&1 \
+    || die "Vulkan build needs glslc, Vulkan headers and SPIR-V headers. On Ubuntu/Debian: sudo apt install -y libvulkan-dev glslc spirv-headers; or rerun with ./install.sh --no-vulkan"
+  { [ -f /usr/include/vulkan/vulkan.h ] || [ -f "${VULKAN_SDK:-}/include/vulkan/vulkan.h" ]; } \
+    || die "Vulkan build needs the Vulkan headers (Ubuntu/Debian: sudo apt install -y libvulkan-dev glslc spirv-headers; or rerun with --no-vulkan)"
+  { [ -f /usr/include/spirv/unified1/spirv.hpp ] || [ -f "${VULKAN_SDK:-}/include/spirv/unified1/spirv.hpp" ]; } \
+    || die "Vulkan build needs the SPIR-V headers (Ubuntu/Debian: sudo apt install -y libvulkan-dev glslc spirv-headers; or rerun with --no-vulkan)"
+fi
 
 # ---------------------------------------------------------------- engine
 SRC=$PREFIX/llama.cpp
@@ -317,7 +359,8 @@ if [ "$BUILD" = 1 ]; then
   git -C "$SRC" checkout -q "$FORK_SHA"
   sh "$HERE/patches/apply.sh" "$SRC"
   gen=(); command -v ninja >/dev/null && gen=(-G Ninja)
-  common=(-DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF)
+  common=(-DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
+          -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF)
   if [ "$PORTABLE" = 1 ]; then
     say "Building (portable: every x86-64 kernel variant, chosen at run time)"
     flags=(-DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON
@@ -325,6 +368,10 @@ if [ "$BUILD" = 1 ]; then
   else
     say "Building for this CPU (-march=native)"
     flags=(-DGGML_NATIVE=ON -DBUILD_SHARED_LIBS=OFF)
+  fi
+  if [ "$VULKAN_BUILD" = 1 ]; then
+    say "Backend: Vulkan GPU + CPU (./serve picks ram, shared or vram at run time)"
+    flags+=(-DGGML_VULKAN=ON)
   fi
   rm -rf "$SRC/build"
   cmake -S "$SRC" -B "$SRC/build" "${gen[@]}" "${common[@]}" "${flags[@]}" >"$PREFIX/build.log" 2>&1 \

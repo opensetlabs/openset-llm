@@ -22,10 +22,12 @@
 #include "ptq1-avx2.inc"   // the 256-bit kernels: the default on a build without AVX-512, GGML_PTQ1_AVX2=1 on one with it
 
 #if defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512VNNI__)
+#include "ptq1-win.h"
 #include <immintrin.h>
-#include <pthread.h>
 #include <time.h>
+#if !defined(_WIN32)
 #include <sys/mman.h>
+#endif
 
 #define PTQ1F_CHUNK 320          // trits per 64-byte chunk
 #define PTQ1F_COLS  8            // tokens per decode pass
@@ -343,7 +345,7 @@ static bool ptq1f_mul_mat(const struct ggml_compute_params * params, struct ggml
             ne->src = src0->data; ne->rows = rows; ne->k = k;
             ne->n_chunks = (k + PTQ1F_CHUNK - 1) / PTQ1F_CHUNK;
             ne->row_stride = (ne->n_chunks * 64 + (k / 128) * 2 + 63) / 64 * 64;
-            ne->packed = aligned_alloc(64, (size_t) (ne->row_stride * rows));
+            ne->packed = ptq1_aligned_alloc(64, (size_t) (ne->row_stride * rows));
             pthread_mutex_lock(&ptq1f_mu); ne->next = ptq1f_list; ptq1f_list = ne; pthread_mutex_unlock(&ptq1f_mu);
         }
         ggml_barrier(params->threadpool);
